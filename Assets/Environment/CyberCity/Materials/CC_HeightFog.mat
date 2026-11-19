@@ -27,11 +27,11 @@ Material:
     m_Floats:
     - _BaseHeight: -3
     - _ColorDepth: 12
-    - _Density: 0.04
+    - _Density: 0.05
     - _Falloff: 0.25
     - _MaxDistance: 450
     m_Colors:
-    - _Color: {r: 0.02, g: 0.02, b: 0.035, a: 1}
-    - _ColorTop: {r: 0.16, g: 0.16, b: 0.24, a: 1}
+    - _Color: {r: 0.012, g: 0.012, b: 0.022, a: 1}
+    - _ColorTop: {r: 0.09, g: 0.09, b: 0.14, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

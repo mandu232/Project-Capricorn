@@ -82,6 +82,7 @@ public static class CyberCityBuilder
         BuildLightEffects();
         DressStages();
         BuildParticles();
+        BakeRainCover();
 
         var first = Shots[0];
         cam.transform.SetPositionAndRotation(first.pos, Quaternion.LookRotation(first.target - first.pos));
@@ -182,7 +183,7 @@ public static class CyberCityBuilder
         foreach (var guid in AssetDatabase.FindAssets("t:Texture2D", new[] { TexDir }))
         {
             var path = AssetDatabase.GUIDToAssetPath(guid);
-            var imp = (TextureImporter)AssetImporter.GetAtPath(path);
+            if (!(AssetImporter.GetAtPath(path) is TextureImporter imp)) continue; // baked .asset textures (T_RainCover)
             bool isVfx = System.Array.IndexOf(vfx, Path.GetFileNameWithoutExtension(path)) >= 0;
             imp.wrapMode = isVfx ? TextureWrapMode.Clamp : TextureWrapMode.Repeat;
             imp.alphaIsTransparency = isVfx;
@@ -316,10 +317,10 @@ public static class CyberCityBuilder
         Emissive("E_CurtainRed", G3, 0.04f);
         Emissive("E_ShopGlow", GlowRed, 0.9f);
         Emissive("E_LanternRed", GlowRed, 2.5f);
-        Emissive("E_NeonRed", GlowRed, 5.5f);
-        Emissive("E_NeonPink", GlowRed, 5.5f);
-        Emissive("E_NeonCyan", GlowCyan, 4.5f);
-        Emissive("E_NeonBlue", GlowCyan, 4.5f);
+        Emissive("E_NeonRed", GlowRed, 8f);   // neon brighter than the darker scene so the bloom spreads wide
+        Emissive("E_NeonPink", GlowRed, 8f);
+        Emissive("E_NeonCyan", GlowCyan, 6.5f);
+        Emissive("E_NeonBlue", GlowCyan, 6.5f);
         Emissive("E_LampWarm", GlowWhite, 5f);
         Emissive("E_LampWhite", GlowWhite, 6f);
         Emissive("E_Thruster", GlowCyan, 6f);
@@ -359,6 +360,7 @@ public static class CyberCityBuilder
                 "SM_Deck_Station", "SM_Deck_Hangar", "SM_MaglevCar", "SM_MaglevRail", "SM_StationCanopy", "SM_TicketGate",
                 "SM_Bench", "SM_Container_Red", "SM_Container_Grey", "SM_CargoCrane" };
             imp.addCollider = file.StartsWith("SM_Building") || System.Array.IndexOf(solid, file) >= 0;
+            imp.isReadable = file.StartsWith("SM_Break_"); // the katana slices these at runtime (CCMeshSlicer reads the mesh)
             foreach (var kv in mats)
                 imp.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), kv.Key), kv.Value);
             imp.SaveAndReimport();
@@ -432,7 +434,7 @@ public static class CyberCityBuilder
         var light = lightGo.AddComponent<Light>();
         light.type = LightType.Directional;
         light.color = MoonLight;
-        light.intensity = 1.4f;
+        light.intensity = 0.75f; // heavy overcast rain: the moon barely gets through
         light.shadows = LightShadows.Soft;
         light.shadowStrength = 1f;
         RenderSettings.sun = light;
@@ -468,9 +470,9 @@ public static class CyberCityBuilder
 
         // height fog volume: an inverted box around the camera, shaded from the depth texture
         var fogMat = GetMat("CC_HeightFog", Shader.Find("CyberCity/HeightFog"));
-        fogMat.SetColor("_Color", new Color(0.02f, 0.02f, 0.035f, 1f));
-        fogMat.SetColor("_ColorTop", new Color(0.16f, 0.16f, 0.24f, 1f));
-        fogMat.SetFloat("_Density", 0.04f);
+        fogMat.SetColor("_Color", new Color(0.012f, 0.012f, 0.022f, 1f));
+        fogMat.SetColor("_ColorTop", new Color(0.09f, 0.09f, 0.14f, 1f));
+        fogMat.SetFloat("_Density", 0.05f);
         fogMat.SetFloat("_Falloff", 0.25f);
         fogMat.SetFloat("_BaseHeight", -3f);
         fogMat.SetFloat("_ColorDepth", 12f);
@@ -480,14 +482,14 @@ public static class CyberCityBuilder
 
         // dark sky with cel-shaded storm clouds lit from below by the city
         var skyMat = GetMat("CC_AnimeSky", Shader.Find("CyberCity/AnimeSky"));
-        skyMat.SetColor("_TopColor", new Color(0.08f, 0.08f, 0.14f));
-        skyMat.SetColor("_HorizonColor", new Color(0.26f, 0.24f, 0.34f));
+        skyMat.SetColor("_TopColor", new Color(0.045f, 0.045f, 0.08f));
+        skyMat.SetColor("_HorizonColor", new Color(0.16f, 0.15f, 0.22f));
         SetLinear(skyMat, "_CityGlow", new Color(0.12f, 0.05f, 0.07f));
-        skyMat.SetColor("_CloudDark", new Color(0.1f, 0.1f, 0.15f));
-        skyMat.SetColor("_CloudMid", new Color(0.16f, 0.16f, 0.23f));
-        skyMat.SetColor("_CloudLit", new Color(0.4f, 0.24f, 0.28f));
+        skyMat.SetColor("_CloudDark", new Color(0.06f, 0.06f, 0.09f));
+        skyMat.SetColor("_CloudMid", new Color(0.1f, 0.1f, 0.15f));
+        skyMat.SetColor("_CloudLit", new Color(0.3f, 0.17f, 0.2f));
         skyMat.SetFloat("_CloudScale", 1.6f);
-        skyMat.SetFloat("_CloudCover", 0.5f);
+        skyMat.SetFloat("_CloudCover", 0.72f); // storm deck
         skyMat.SetFloat("_CloudEdge", 0.015f);
         skyMat.SetVector("_MoonDir", new Vector4(-0.1233f, 0.6157f, 0.7783f, 0f)); // framed by the hero shot
         skyMat.SetFloat("_MoonSize", 0.15f);
@@ -495,11 +497,11 @@ public static class CyberCityBuilder
         SetLinear(skyMat, "_MoonHalo", new Color(0.45f, 0.07f, 0.09f));
         RenderSettings.skybox = skyMat;
         RenderSettings.ambientMode = AmbientMode.Flat;
-        RenderSettings.ambientLight = new Color(0.04f, 0.05f, 0.08f);
+        RenderSettings.ambientLight = new Color(0.022f, 0.026f, 0.045f);
         RenderSettings.fog = true;
         RenderSettings.fogMode = FogMode.Exponential;
-        RenderSettings.fogColor = new Color(0.2f, 0.2f, 0.29f);
-        RenderSettings.fogDensity = 0.009f;
+        RenderSettings.fogColor = new Color(0.11f, 0.11f, 0.17f);
+        RenderSettings.fogDensity = 0.013f; // rain haze
 
         var lighting = new LightingSettings { name = "CC_Lighting", bakedGI = false, realtimeGI = false };
         string lightingPath = Root + "/CC_Lighting.lighting";
@@ -513,13 +515,14 @@ public static class CyberCityBuilder
         AssetDatabase.CreateAsset(profile, ProfilePath);
         var bloom = profile.Add<Bloom>();
         bloom.threshold.Override(0.8f);   // lit windows (1.4-3.2) and neon all bloom; dim/off windows stay crisp
-        bloom.intensity.Override(2.4f);   // rain: neon bleeds wide into the wet air
-        bloom.scatter.Override(0.94f);
+        bloom.intensity.Override(3.4f);   // rain: neon bleeds wide into the wet air
+        bloom.scatter.Override(0.97f);
+        bloom.maxIterations.Override(8);  // more mip levels = a wider glow radius
         bloom.highQualityFiltering.Override(true);
         var tone = profile.Add<Tonemapping>();
         tone.mode.Override(TonemappingMode.Neutral); // keeps saturated, poster-like anime colours
         var color = profile.Add<ColorAdjustments>();
-        color.postExposure.Override(0.1f);
+        color.postExposure.Override(-0.45f); // darker rainy night; neon is boosted to stay bright
         color.contrast.Override(18f);
         color.saturation.Override(8f);
         var split = profile.Add<SplitToning>();
@@ -529,7 +532,7 @@ public static class CyberCityBuilder
         var smh = profile.Add<ShadowsMidtonesHighlights>();
         smh.shadows.Override(new Vector4(1f, 1f, 1.02f, 0f));
         var vignette = profile.Add<Vignette>();
-        vignette.intensity.Override(0.3f);
+        vignette.intensity.Override(0.38f);
         vignette.smoothness.Override(0.45f);
         var chroma = profile.Add<ChromaticAberration>();
         chroma.intensity.Override(0f);
@@ -754,6 +757,10 @@ public static class CyberCityBuilder
             br.breakMaterial = d.mat;
             br.maxHealth = d.health;
             br.explosive = d.explosive;
+            var slice = inst.AddComponent<CCSliceable>(); // the katana cuts it in two, red neon inside
+            slice.kind = CCSliceable.Kind.Prop;
+            slice.cutMaterial = mats["E_NeonRed"];
+            if (d.explosive) slice.dustMaterial = Glow("G_Spark", "T_GlowRadial", Color.white * 2.5f, 0f, 0f, 0f); // blast sparks, tinted per particle
             prefabs[d.model] = PrefabUtility.SaveAsPrefabAsset(inst, $"{PrefabDir}/{inst.name}.prefab");
             Object.DestroyImmediate(inst);
         }
@@ -1056,18 +1063,302 @@ public static class CyberCityBuilder
         pc.cameraTransform = cam.transform;
         player.AddComponent<CCRigidbodyPusher>();
         var respawn = player.AddComponent<CCPlayerRespawn>();
-        var model = AssetDatabase.LoadAssetAtPath<GameObject>("Assets/Models/GEKKOU/GEKKOU_lowpoly.fbx");
+        var controllerAsset = SetupPlayerAnimation(pc.walkSpeed, pc.sprintSpeed, pc.strafeSpeed);
+        var model = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerModelPath);
         var vis = (GameObject)PrefabUtility.InstantiatePrefab(model, player.transform);
         vis.name = "GEKKOU";
         vis.transform.localPosition = Vector3.zero;
         vis.transform.localRotation = Quaternion.identity;
+        var anim = vis.GetComponent<Animator>();
+        if (anim == null) anim = vis.AddComponent<Animator>();
+        anim.runtimeAnimatorController = controllerAsset;
+        anim.applyRootMotion = false; // CCPlayerController moves the body; clips play in place
+        anim.cullingMode = AnimatorCullingMode.AlwaysAnimate;
+        pc.animator = anim;
+        AddPlayerSprings(vis);
+        var cutter = player.AddComponent<CCKatanaCutter>(); // swings slice CCSliceable props and enemies
+        cutter.animator = anim;
+        foreach (var t in vis.GetComponentsInChildren<Transform>(true))
+        {
+            if (t.name == "Katana_Handle") cutter.bladeBase = t;
+            if (t.name == "Katana_Bend.002_end") cutter.bladeTip = t;
+        }
+        if (cutter.bladeBase == null || cutter.bladeTip == null) Debug.LogWarning("CyberCityBuilder: katana blade bones not found");
+        // the holo ring around the head is skinned to the hips, so it tumbled with every roll and swing: bake it once
+        // in the default pose and hang it on the Player root, which only moves and turns
+        var ringSkin = vis.transform.Find("Info_circle_Geo")?.GetComponent<SkinnedMeshRenderer>();
+        if (ringSkin != null)
+        {
+            var ringMesh = new Mesh();
+            ringSkin.BakeMesh(ringMesh); // already in metres (the renderer's x100 FBX scale is not applied again)
+            ringMesh.RecalculateBounds();
+            var ring = MeshObject("HeadRing", SaveMesh(ringMesh, "CC_GekkouRing"), ringSkin.sharedMaterial, player.transform, false);
+            ring.transform.SetPositionAndRotation(ringSkin.transform.position, ringSkin.transform.rotation);
+            ring.GetComponent<MeshRenderer>().sharedMaterials = ringSkin.sharedMaterials;
+            ringSkin.gameObject.SetActive(false);
+        }
+        else Debug.LogWarning("CyberCityBuilder: GEKKOU Info_circle_Geo (head ring) not found");
         SetLayer(player, 2); // Ignore Raycast: the camera's collision probe skips the player
         LogBounds(vis, "player GEKKOU");
 
         var orbit = cam.gameObject.AddComponent<CCThirdPersonCamera>();
         orbit.target = player.transform;
         orbit.actions = actions;
+        orbit.lockMarkerMaterial = Glow("G_LockRing", null, new Color(1f, 0.08f, 0.06f) * 2.2f, 0f, 0f, 0f); // hollow red neon ring
         return respawn;
+    }
+
+    // ---- player animation: GEKKOU_lowpoly_shared.fbx carries the Mixamo rig and the clips
+    // Idle / Walk / Run / KatanaCombo / YamatoComboA (Blender takes "GEKKOU_Rig|AN_Gekkou_<name>").
+    const string PlayerModelPath = "Assets/Models/GEKKOU/GEKKOU_lowpoly_shared.fbx";
+    // RunNinja (Run leaning forward) and RunSlash (forward-leaning horizontal cut), from Tools/Characters/gekkou_extra_anims.py
+    const string PlayerExtraAnimPath = "Assets/Models/GEKKOU/GEKKOU_anims_extra.fbx";
+    const string PlayerMatDir = "Assets/Materials/Gekkou";
+    const string PlayerAnimDir = "Assets/Animation/GEKKOU";
+    static readonly string[] PlayerLoopClips = { "Idle", "Walk", "Run", "RunNinja", "WalkBack", "StrafeLeft", "StrafeRight", "BackLeft", "BackRight" };
+    // index = AttackIndex: 0-3 the 4-hit combo, 4 the running slash (CCPlayerController picks it at a run)
+    static readonly string[] PlayerAttackClips = { "KatanaCombo", "Yamato1", "Yamato2", "Yamato3", "RunSlash" };
+    const int PlayerComboHits = 4;
+    // last Blender frame kept: KatanaCombo ends with ~1.2 s of standing still that locked movement
+    static readonly Dictionary<string, int> PlayerClipEnd = new Dictionary<string, int> { { "KatanaCombo", 52 } };
+    // YamatoComboA holds three separate cuts; each becomes its own hit (Blender frames, split inside the holds)
+    static readonly Dictionary<string, (string name, int first, int last)[]> PlayerClipSplit = new Dictionary<string, (string, int, int)[]>
+    {
+        { "YamatoComboA", new[] { ("Yamato1", 1, 33), ("Yamato2", 33, 55), ("Yamato3", 55, 75) } },
+    };
+    const float AttackExitBlend = 0.2f; // s: attack end pose -> locomotion
+
+    static string ClipShortName(string take) => take.Substring(take.LastIndexOf('_') + 1);
+
+    // Ground speed of the in-place loops, measured in Blender from the planted toe's velocity
+    // (Tools/Characters: Walk 1.14 m/s, Run 4.54 m/s). Unity can't derive it (no root motion in the clips).
+    const float WalkClipSpeed = 1.14f;
+    const float RunClipSpeed = 4.54f;
+    const float StrollSpeed = 1.4f; // Speed at which the blend tree shows the pure walk cycle
+
+    // Imports the rigged model as Generic so every bone plays exactly as authored in Blender (Humanoid retargeting
+    // re-solved the arms but not the root-level Katana bone, so the sword left the hand, and it slid the feet),
+    // points its materials at the Gekkou toon materials, and builds AC_Gekkou: a Speed blend tree
+    // (Idle / Walk / Run, each played at the rate that keeps the planted foot still) plus two attack combos.
+    static RuntimeAnimatorController SetupPlayerAnimation(float walkSpeed, float runSpeed, float strafeSpeed)
+    {
+        var imp = (ModelImporter)AssetImporter.GetAtPath(PlayerModelPath);
+        if (imp == null) throw new System.Exception("CyberCityBuilder: missing " + PlayerModelPath);
+        imp.importAnimation = true;
+        imp.animationType = ModelImporterAnimationType.Generic;
+        imp.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+        imp.motionNodeName = "";
+        imp.optimizeGameObjects = false; // spring bones need the hair / smoke / sleeve transforms
+        imp.importCameras = false;
+        imp.importLights = false;
+        imp.materialImportMode = ModelImporterMaterialImportMode.ImportStandard;
+        imp.materialLocation = ModelImporterMaterialLocation.InPrefab;
+        imp.SaveAndReimport();
+
+        // remap every embedded material by name; "white.001" style duplicates fall back to "white"
+        var toonMats = new Dictionary<string, Material>();
+        foreach (var guid in AssetDatabase.FindAssets("t:Material", new[] { PlayerMatDir }))
+        {
+            var m = AssetDatabase.LoadAssetAtPath<Material>(AssetDatabase.GUIDToAssetPath(guid));
+            toonMats[m.name] = m;
+        }
+        foreach (var o in AssetDatabase.LoadAllAssetsAtPath(PlayerModelPath))
+        {
+            if (!(o is Material src)) continue;
+            string n = src.name;
+            if (!toonMats.ContainsKey(n) && System.Text.RegularExpressions.Regex.IsMatch(n, @"\.\d{3}$")) n = n.Substring(0, n.Length - 4);
+            if (toonMats.TryGetValue(n, out var dst)) imp.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), src.name), dst);
+            else Debug.LogWarning($"CyberCityBuilder: no Gekkou material for '{src.name}'");
+        }
+
+        void SetupClips(ModelImporter mi)
+        {
+            var clips = new List<ModelImporterClipAnimation>();
+            foreach (var c in mi.defaultClipAnimations)
+            {
+                c.name = ClipShortName(c.takeName);
+                c.loopTime = System.Array.IndexOf(PlayerLoopClips, c.name) >= 0; // Blender loops end on a copy of frame 1, as Unity expects
+                if (PlayerClipEnd.TryGetValue(c.name, out int end)) c.lastFrame = Mathf.Min(c.lastFrame, c.firstFrame + end - 1);
+                if (!PlayerClipSplit.TryGetValue(c.name, out var parts)) { clips.Add(c); continue; }
+                foreach (var (part, first, last) in parts)
+                    clips.Add(new ModelImporterClipAnimation { name = part, takeName = c.takeName,
+                        firstFrame = c.firstFrame + first - 1, lastFrame = c.firstFrame + last - 1 });
+            }
+            mi.clipAnimations = clips.ToArray();
+            mi.animationCompression = ModelImporterAnimationCompression.Off; // keep the katana exactly in the hand
+            mi.SaveAndReimport();
+        }
+        SetupClips(imp);
+        // the extra clips' armature-only FBX binds to the same bone paths (Generic animation is path based)
+        var extra = (ModelImporter)AssetImporter.GetAtPath(PlayerExtraAnimPath);
+        if (extra == null) throw new System.Exception("CyberCityBuilder: missing " + PlayerExtraAnimPath + " (run Tools/Characters/gekkou_extra_anims.py)");
+        extra.importAnimation = true;
+        extra.animationType = ModelImporterAnimationType.Generic;
+        extra.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+        extra.motionNodeName = "";
+        extra.materialImportMode = ModelImporterMaterialImportMode.None;
+        extra.preserveHierarchy = true; // its lone root GEKKOU_Rig must stay in the curve paths, as in the player model
+        SetupClips(extra);
+
+        var clipByName = new Dictionary<string, AnimationClip>();
+        foreach (var p in new[] { PlayerModelPath, PlayerExtraAnimPath })
+            foreach (var o in AssetDatabase.LoadAllAssetsAtPath(p))
+                if (o is AnimationClip ac && !ac.name.StartsWith("__preview__")) clipByName[ac.name] = ac;
+        AnimationClip Clip(string n)
+        {
+            if (!clipByName.TryGetValue(n, out var c)) throw new System.Exception($"CyberCityBuilder: GEKKOU clip '{n}' not found (have: {string.Join(", ", clipByName.Keys)})");
+            return c;
+        }
+
+        EnsureFolder(PlayerAnimDir);
+        string path = PlayerAnimDir + "/AC_Gekkou.controller";
+        AssetDatabase.DeleteAsset(path);
+        var ctrl = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(path);
+        ctrl.AddParameter("MoveX", AnimatorControllerParameterType.Float); // local velocity, m/s (right +)
+        ctrl.AddParameter("MoveZ", AnimatorControllerParameterType.Float); // (forward +)
+        ctrl.AddParameter("Attack", AnimatorControllerParameterType.Trigger);
+        ctrl.AddParameter("AttackIndex", AnimatorControllerParameterType.Int);
+        var sm = ctrl.layers[0].stateMachine;
+
+        var loco = ctrl.CreateBlendTreeInController("Locomotion", out var tree, 0);
+        tree.blendType = UnityEditor.Animations.BlendTreeType.FreeformDirectional2D;
+        tree.blendParameter = "MoveX";
+        tree.blendParameterY = "MoveZ";
+        // each clip sits at the velocity it shows and plays at speed / its ground speed, so the planted foot
+        // moves exactly with the floor
+        tree.AddChild(Clip("Idle"), Vector2.zero);
+        tree.AddChild(Clip("Walk"), new Vector2(0f, StrollSpeed));
+        tree.AddChild(Clip("RunNinja"), new Vector2(0f, walkSpeed)); // same legs as Run, so RunClipSpeed still holds
+        tree.AddChild(Clip("RunNinja"), new Vector2(0f, runSpeed));
+        tree.AddChild(Clip("WalkBack"), new Vector2(0f, -strafeSpeed));
+        tree.AddChild(Clip("StrafeLeft"), new Vector2(-strafeSpeed, 0f));
+        tree.AddChild(Clip("StrafeRight"), new Vector2(strafeSpeed, 0f));
+        tree.AddChild(Clip("BackLeft"), new Vector2(-strafeSpeed, -strafeSpeed) * Mathf.Sqrt(0.5f));
+        tree.AddChild(Clip("BackRight"), new Vector2(strafeSpeed, -strafeSpeed) * Mathf.Sqrt(0.5f));
+        var ch = tree.children;
+        ch[1].timeScale = StrollSpeed / WalkClipSpeed;
+        ch[2].timeScale = walkSpeed / RunClipSpeed;
+        ch[3].timeScale = runSpeed / RunClipSpeed;
+        for (int i = 4; i < ch.Length; i++) ch[i].timeScale = strafeSpeed / WalkClipSpeed;
+        tree.children = ch;
+        sm.defaultState = loco;
+
+        var attackStates = new UnityEditor.Animations.AnimatorState[PlayerAttackClips.Length];
+        for (int i = 0; i < PlayerAttackClips.Length; i++)
+        {
+            var st = attackStates[i] = sm.AddState(PlayerAttackClips[i], new Vector3(300f, 120f * i, 0f));
+            st.motion = Clip(PlayerAttackClips[i]);
+            st.tag = "Attack";
+            var into = loco.AddTransition(st);
+            into.hasExitTime = false;
+            into.duration = 0.08f;
+            into.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Attack");
+            into.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Equals, i, "AttackIndex");
+        }
+        for (int i = 0; i < PlayerAttackClips.Length; i++)
+        {
+            var st = attackStates[i];
+            float exit = Mathf.Clamp01(1f - AttackExitBlend / st.motion.averageDuration);
+            // combo: a press buffered during hit i flows into hit i+1 as hit i winds down (listed first, so it wins
+            // over the exit below when both are due)
+            if (i + 1 < PlayerComboHits)
+            {
+                var next = st.AddTransition(attackStates[i + 1]);
+                next.hasExitTime = true;
+                next.exitTime = exit;
+                next.hasFixedDuration = true;
+                next.duration = AttackExitBlend;
+                next.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Attack");
+                next.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Equals, i + 1, "AttackIndex");
+            }
+            // start blending out so the blend ends with the clip: no frozen last frame before locomotion picks up
+            var back = st.AddTransition(loco);
+            back.hasExitTime = true;
+            back.hasFixedDuration = true;
+            back.duration = AttackExitBlend;
+            back.exitTime = exit;
+        }
+        // roll (Space): in-place clip, CCPlayerController moves the player
+        ctrl.AddParameter("Roll", AnimatorControllerParameterType.Trigger);
+        var roll = sm.AddState("Roll", new Vector3(300f, -120f, 0f));
+        roll.motion = Clip("Roll");
+        roll.tag = "Roll";
+        var rollIn = loco.AddTransition(roll);
+        rollIn.hasExitTime = false;
+        rollIn.duration = 0.05f;
+        rollIn.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Roll");
+        var rollOut = roll.AddTransition(loco);
+        rollOut.hasExitTime = true;
+        rollOut.hasFixedDuration = true;
+        rollOut.duration = 0.12f;
+        rollOut.exitTime = Mathf.Clamp01(1f - 0.12f / roll.motion.averageDuration);
+
+        EditorUtility.SetDirty(ctrl);
+        AssetDatabase.SaveAssets();
+        Debug.Log($"CyberCityBuilder: AC_Gekkou built (walk x{ch[1].timeScale:F2}, jog x{ch[2].timeScale:F2}, sprint x{ch[3].timeScale:F2})");
+
+        // smoke ribbon: Blender's procedural alpha (baked) + wave modifier, instead of an opaque toon cloth
+        var smoke = AssetDatabase.LoadAssetAtPath<Material>(PlayerMatDir + "/smoke.mat");
+        var smokeTexPath = "Assets/Models/GEKKOU/T_GekkouSmoke.png";
+        var ti = (TextureImporter)AssetImporter.GetAtPath(smokeTexPath);
+        if (ti != null)
+        {
+            ti.sRGBTexture = false;
+            ti.alphaSource = TextureImporterAlphaSource.None;
+            ti.wrapMode = TextureWrapMode.Clamp;
+            ti.mipmapEnabled = true;
+            ti.SaveAndReimport();
+        }
+        var smokeShader = Shader.Find("CyberCity/CharacterSmoke");
+        if (smoke != null && smokeShader != null)
+        {
+            smoke.shader = smokeShader;
+            smoke.SetTexture("_AlphaTex", AssetDatabase.LoadAssetAtPath<Texture2D>(smokeTexPath));
+            smoke.SetFloat("_Opacity", 1.6f); // Blender's alpha (max 0.31) was tuned on a grey viewport; the night city needs a bit more
+            smoke.renderQueue = -1;
+            EditorUtility.SetDirty(smoke);
+        }
+        else Debug.LogWarning("CyberCityBuilder: smoke material or CyberCity/CharacterSmoke shader missing");
+        return ctrl;
+    }
+
+    // Hair, smoke, sleeves and waist cloth swing with CCSpringBones on top of the clips.
+    static void AddPlayerSprings(GameObject vis)
+    {
+        var bones = new Dictionary<string, Transform>();
+        foreach (var t in vis.GetComponentsInChildren<Transform>(true)) bones[t.name] = t;
+        Transform B(string n) => bones.TryGetValue(n, out var t) ? t : null;
+        var sb = vis.AddComponent<CCSpringBones>();
+        var chains = new List<CCSpringBones.Chain>();
+        void Chain(string name, string root, float hz, float damping, float airDrag, float gravityY, float radius, float maxAngle, float liftSpeed = 0f)
+        {
+            if (B(root) == null) { Debug.LogWarning($"CyberCityBuilder: spring root '{root}' not found"); return; }
+            chains.Add(new CCSpringBones.Chain { name = name, root = B(root), frequency = hz, damping = damping, airDrag = airDrag,
+                gravity = new Vector3(0f, gravityY, 0f), radius = radius, maxAngle = maxAngle, liftSpeed = liftSpeed });
+        }
+        // Hair: gravity -5 lets the 1 m ponytail sag ~0.4 m below its authored line when standing; from 3 m/s the
+        // airflow cancels gravity and the drag streams it back (tip ~0.3 m higher and further back while running than
+        // with gravity alone), measured in the Editor with the real Animator
+        Chain("Hair", "Hair.001", 3f, 0.8f, 12f, -5f, 0.04f, 25f, 3f);
+        Chain("Smoke", "Smoke.001", 1.2f, 0.5f, 1f, 0.3f, 0.03f, 35f);   // floaty, drifts up like smoke
+        Chain("Sleeve L", "Sleeve.L", 2.5f, 0.5f, 0.3f, -1f, 0.03f, 30f);
+        Chain("Sleeve R", "Sleeve.R", 2.5f, 0.5f, 0.3f, -1f, 0.03f, 30f);
+        Chain("Tissue", "Tissue", 2.2f, 0.5f, 0.3f, -1f, 0.03f, 25f);
+        sb.chains = chains.ToArray();
+        var spheres = new List<CCSpringBones.Sphere>();
+        void Sphere(string bone, string toward, float t, float r)
+        {
+            if (B(bone) != null) spheres.Add(new CCSpringBones.Sphere { bone = B(bone), toward = B(toward ?? ""), t = t, radius = r });
+        }
+        Sphere("mixamorig:Head", "mixamorig:HeadTop_End", 0.45f, 0.11f);
+        Sphere("mixamorig:Neck", null, 0f, 0.06f);
+        Sphere("mixamorig:Spine2", null, 0f, 0.14f);
+        Sphere("mixamorig:Spine1", null, 0f, 0.13f);
+        Sphere("mixamorig:Spine", null, 0f, 0.13f);
+        Sphere("mixamorig:Hips", null, 0f, 0.14f);
+        Sphere("mixamorig:LeftUpLeg", "mixamorig:LeftLeg", 0.35f, 0.08f);
+        Sphere("mixamorig:RightUpLeg", "mixamorig:RightLeg", 0.35f, 0.08f);
+        sb.spheres = spheres.ToArray();
     }
 
     static void LogBounds(GameObject go, string label)
@@ -1092,7 +1383,10 @@ public static class CyberCityBuilder
     static CCEnemySpawn Enemy(Transform parent, CCEnemySpawn.Role role, float x, float y, float z, float yaw, int wave = 0)
     {
         var kind = EnemyKinds[role];
-        var model = AssetDatabase.LoadAssetAtPath<GameObject>($"Assets/Models/{kind.model}.fbx");
+        string modelPath = $"Assets/Models/{kind.model}.fbx";
+        var imp = (ModelImporter)AssetImporter.GetAtPath(modelPath);
+        if (imp != null && !imp.isReadable) { imp.isReadable = true; imp.SaveAndReimport(); } // sliced at runtime
+        var model = AssetDatabase.LoadAssetAtPath<GameObject>(modelPath);
         var go = (GameObject)PrefabUtility.InstantiatePrefab(model, parent);
         go.name = $"{role}_{System.IO.Path.GetFileName(kind.model).Split('_')[0]}" + (wave > 0 ? $"_Wave{wave}" : "");
         go.transform.SetPositionAndRotation(new Vector3(x, y, z), Quaternion.Euler(0f, yaw, 0f));
@@ -1105,6 +1399,10 @@ public static class CyberCityBuilder
         spawn.role = role;
         spawn.aggroRadius = kind.aggro;
         spawn.wave = wave;
+        var slice = go.AddComponent<CCSliceable>(); // cut: falls apart limp and crumbles into red dust
+        slice.kind = CCSliceable.Kind.Enemy;
+        slice.cutMaterial = mats["E_NeonRed"];
+        slice.dustMaterial = Glow("G_RedDust", "T_GlowRadial", new Color(1f, 0.06f, 0.05f) * 1.6f, 0f, 0f, 0f);
         if (wave > 0) go.SetActive(false); // reinforcements appear when the AI system spawns the wave
         return spawn;
     }
@@ -1320,8 +1618,8 @@ public static class CyberCityBuilder
         var whitePool = Glow("G_WhitePool", "T_GlowRadial", white * 0.09f, 0f, 0f, 0.05f);
         var redPool = Glow("G_RedPool", "T_GlowRadial", red * 0.12f, 0f, 0f, 0.05f);
         var cyanPool = Glow("G_CyanPool", "T_GlowRadial", new Color(0.4f, 0.85f, 1f) * 0.1f, 0f, 0f, 0.05f);
-        var redHalo = Glow("G_RedHalo", "T_GlowRadial", red * 0.3f);
-        var cyanHalo = Glow("G_CyanHalo", "T_GlowRadial", cyan * 0.24f);
+        var redHalo = Glow("G_RedHalo", "T_GlowRadial", red * 0.4f);
+        var cyanHalo = Glow("G_CyanHalo", "T_GlowRadial", cyan * 0.32f);
         var flat = Quaternion.Euler(90f, 0f, 0f);
 
         // ---- wet film on every walkable surface (puddle reflections)
@@ -1747,11 +2045,14 @@ public static class CyberCityBuilder
         var wetMat = GetMat("CC_WetFloor", Shader.Find("CyberCity/WetFloor"));
         wetMat.SetTexture("_Mask", Tex("T_Puddle"));
         wetMat.SetFloat("_TileSize", 7f);
-        wetMat.SetFloat("_Reflectivity", 1.3f);
-        wetMat.SetFloat("_DampReflectivity", 0.8f);
+        wetMat.SetFloat("_Reflectivity", 1.15f);
+        wetMat.SetFloat("_DampReflectivity", 0.1f); // concrete between puddles: a faint grazing sheen, not a mirror
         wetMat.SetFloat("_Darken", 0.55f);
+        wetMat.SetFloat("_DampDarken", 0.12f);
+        wetMat.SetFloat("_PuddleMin", 0.35f);
+        wetMat.SetFloat("_PuddleMax", 0.6f);
         wetMat.SetColor("_Tint", new Color(0.85f, 0.9f, 1f));
-        wetMat.SetFloat("_MinFresnel", 0.32f);
+        wetMat.SetFloat("_MinFresnel", 0.04f);
         wetMat.SetFloat("_Streak", 0.013f);
         wetMat.SetFloat("_Ripple", 0.035f);
         wetMat.SetFloat("_Debug", 0f);
@@ -1763,10 +2064,10 @@ public static class CyberCityBuilder
         var warm = new Color(1f, 0.08f, 0.06f); // flat palette: "warm" pools are red
         var white = new Color(0.72f, 0.9f, 1f);
 
-        var redHalo = Glow("G_RedHalo", "T_GlowRadial", red * 0.3f);
-        var redWash = Glow("G_RedWash", "T_GlowRadial", red * 0.12f, 0f, 0f, 0.2f);
-        var bluHalo = Glow("G_BlueHalo", "T_GlowRadial", blue * 0.26f);
-        var bluWash = Glow("G_BlueWash", "T_GlowRadial", blue * 0.12f, 0f, 0f, 0.2f);
+        var redHalo = Glow("G_RedHalo", "T_GlowRadial", red * 0.4f);
+        var redWash = Glow("G_RedWash", "T_GlowRadial", red * 0.16f, 0f, 0f, 0.2f);
+        var bluHalo = Glow("G_BlueHalo", "T_GlowRadial", blue * 0.34f);
+        var bluWash = Glow("G_BlueWash", "T_GlowRadial", blue * 0.16f, 0f, 0f, 0.2f);
         var warmPool = Glow("G_WarmPool", "T_GlowRadial", warm * 0.12f, 0f, 0f, 0.05f);
         var whitePool = Glow("G_WhitePool", "T_GlowRadial", white * 0.09f, 0f, 0f, 0.05f);
         var redPool = Glow("G_RedPool", "T_GlowRadial", red * 0.12f, 0f, 0f, 0.05f);
@@ -1826,8 +2127,11 @@ public static class CyberCityBuilder
             Card(g, "HazeSheet", s.p, Quaternion.LookRotation(s.p - camPos), s.s, s.m);
     }
 
+    const float NeonHaloScale = 1.6f; // rain: neon halos / washes spread wider into the wet air
+
     static void Card(Transform parent, string name, Vector3 pos, Quaternion rot, Vector2 size, Material mat)
     {
+        if (mat.name.Contains("Halo") || mat.name.Contains("Wash")) size *= NeonHaloScale;
         var go = MeshObject(name, quadMesh, mat, parent, false);
         go.transform.SetPositionAndRotation(pos, rot);
         go.transform.localScale = new Vector3(size.x, size.y, 1f);
@@ -1876,12 +2180,101 @@ public static class CyberCityBuilder
         return m;
     }
 
+    // ================================================================== rain cover
+
+    // Bakes, over every wet film, the height of the topmost surface the rain would hit (raycast down from the sky)
+    // into T_RainCover. CC_WetFloor compares it with its own height: a floor with a roof, canopy, deck or sign well
+    // above it gets no rain rings, no ripples and only a dry-ish sheen. Thin things (rails, poles, cables, lamps)
+    // are eroded away so they don't leave dry stripes.
+    const string RainCoverPath = Root + "/Textures/T_RainCover.asset";
+    const float RainCoverTexel = 0.25f; // m
+    const int RainCoverErode = 2;       // texels: objects narrower than ~1.25 m don't shelter the floor
+
+    static void BakeRainCover()
+    {
+        var wet = AssetDatabase.LoadAssetAtPath<Material>($"{MatDir}/CC_WetFloor.mat");
+        bool any = false;
+        var area = new Bounds();
+        foreach (var r in root.GetComponentsInChildren<MeshRenderer>())
+        {
+            if (r.sharedMaterial != wet) continue;
+            if (!any) { area = r.bounds; any = true; } else area.Encapsulate(r.bounds);
+        }
+        if (!any) return;
+        area.Expand(new Vector3(2f, 0f, 2f));
+        int w = Mathf.Clamp(Mathf.CeilToInt(area.size.x / RainCoverTexel), 4, 2048);
+        int h = Mathf.Clamp(Mathf.CeilToInt(area.size.z / RainCoverTexel), 4, 2048);
+
+        // temporary mesh colliders on every solid renderer that has none (signs, roofs, props, ...)
+        var temp = new List<Collider>();
+        foreach (var r in root.GetComponentsInChildren<MeshRenderer>())
+        {
+            var m = r.sharedMaterial;
+            if (m == null || m.shader == null || m.shader.name.StartsWith("CyberCity/")) continue; // glow, wet film, holograms, screens
+            if (r.name.Contains("Cable") || r.GetComponentInParent<CCEnemySpawn>() != null || r.GetComponentInParent<CCPlayerController>() != null) continue;
+            if (r.GetComponent<Collider>() != null) continue;
+            var mf = r.GetComponent<MeshFilter>();
+            if (mf == null || mf.sharedMesh == null) continue;
+            var mc = r.gameObject.AddComponent<MeshCollider>();
+            mc.sharedMesh = mf.sharedMesh;
+            temp.Add(mc);
+        }
+        Physics.SyncTransforms();
+
+        const float sky = 400f, none = -1000f;
+        var top = new float[w * h];
+        int mask = ~(1 << 2); // skip Ignore Raycast (player)
+        for (int z = 0; z < h; z++)
+        for (int x = 0; x < w; x++)
+        {
+            var o = new Vector3(area.min.x + (x + 0.5f) * RainCoverTexel, sky, area.min.z + (z + 0.5f) * RainCoverTexel);
+            float y = none;
+            var hits = Physics.RaycastAll(o, Vector3.down, sky * 2f, mask, QueryTriggerInteraction.Ignore);
+            foreach (var hit in hits)
+            {
+                if (hit.collider.attachedRigidbody != null && !hit.collider.attachedRigidbody.isKinematic) continue; // loose props
+                if (hit.collider.GetComponentInParent<CCEnemySpawn>() != null) continue;
+                y = Mathf.Max(y, hit.point.y);
+            }
+            top[z * w + x] = y;
+        }
+        foreach (var c in temp) Object.DestroyImmediate(c);
+
+        // erode (min filter) so only surfaces wider than the kernel keep their height
+        var eroded = new float[w * h];
+        for (int z = 0; z < h; z++)
+        for (int x = 0; x < w; x++)
+        {
+            float v = float.MaxValue;
+            for (int dz = -RainCoverErode; dz <= RainCoverErode; dz++)
+            for (int dx = -RainCoverErode; dx <= RainCoverErode; dx++)
+            {
+                int xx = Mathf.Clamp(x + dx, 0, w - 1), zz = Mathf.Clamp(z + dz, 0, h - 1);
+                v = Mathf.Min(v, top[zz * w + xx]);
+            }
+            eroded[z * w + x] = v;
+        }
+
+        var tex = new Texture2D(w, h, TextureFormat.RFloat, false, true) { name = "T_RainCover", wrapMode = TextureWrapMode.Clamp, filterMode = FilterMode.Bilinear };
+        var px = new Color[w * h];
+        for (int i = 0; i < px.Length; i++) px[i] = new Color(eroded[i], 0f, 0f, 1f);
+        tex.SetPixels(px);
+        tex.Apply(false, false);
+        AssetDatabase.DeleteAsset(RainCoverPath);
+        AssetDatabase.CreateAsset(tex, RainCoverPath);
+
+        wet.SetTexture("_RainCover", tex);
+        wet.SetVector("_RainCoverRect", new Vector4(area.min.x, area.min.z, 1f / (w * RainCoverTexel), 1f / (h * RainCoverTexel)));
+        EditorUtility.SetDirty(wet);
+        Debug.Log($"CyberCityBuilder: rain cover baked {w}x{h} over {area.min.x:F0}..{area.max.x:F0}, {area.min.z:F0}..{area.max.z:F0}");
+    }
+
     // ================================================================== particles
 
     static void BuildParticles()
     {
         var g = Group("Particles");
-        var rainMat = Glow("G_Rain", "T_Rain", new Color(0.5f, 0.6f, 0.8f) * 0.5f, 0f, 0f, 0f);
+        var rainMat = Glow("G_Rain", "T_Rain", new Color(0.5f, 0.6f, 0.8f) * 0.6f, 0f, 0f, 0f);
         var steamMat = Glow("G_Steam", "T_Smoke", new Color(0.3f, 0.36f, 0.48f) * 0.06f, 0f, 0f, 0.8f);
 
         var rainGo = new GameObject("Rain");
@@ -1897,14 +2290,29 @@ public static class CyberCityBuilder
         main.startSizeX = new ParticleSystem.MinMaxCurve(0.012f, 0.02f);
         main.startSizeY = new ParticleSystem.MinMaxCurve(0.45f, 0.9f);
         main.startSizeZ = 1f;
-        main.startColor = new Color(1f, 1f, 1f, 0.42f);
-        main.maxParticles = 8000;
+        main.startColor = new Color(1f, 1f, 1f, 0.5f);
+        main.maxParticles = 14000;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         var em = rain.emission;
-        em.rateOverTime = 4000f;
+        em.rateOverTime = 7500f; // heavier downpour
         var shape = rain.shape;
         shape.shapeType = ParticleSystemShapeType.Box;
-        shape.scale = new Vector3(34f, 34f, 1f);
+        shape.scale = new Vector3(40f, 40f, 1f);
+        // drops stop on roofs, canopies and decks instead of falling through onto sheltered floor
+        var hit = rain.collision;
+        hit.enabled = true;
+        hit.type = ParticleSystemCollisionType.World;
+        hit.mode = ParticleSystemCollisionMode.Collision3D;
+        hit.quality = ParticleSystemCollisionQuality.Medium;
+        hit.lifetimeLoss = 1f;
+        hit.bounce = 0f;
+        hit.radiusScale = 0.1f;
+        hit.collidesWith = ~(1 << 2); // not the player (Ignore Raycast)
+        // the emitter rides above the camera, so it rains wherever the player goes (station, hangar, arena...)
+        var follow = rainGo.AddComponent<CCRainFollow>();
+        var mainCam = GameObject.FindWithTag("MainCamera");
+        follow.target = mainCam != null ? mainCam.transform : null;
+        follow.offset = new Vector3(0f, 16f, 4f);
         var vel = rain.velocityOverLifetime;
         vel.enabled = true;
         vel.space = ParticleSystemSimulationSpace.World;

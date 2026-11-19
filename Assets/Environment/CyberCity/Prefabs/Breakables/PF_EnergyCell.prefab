@@ -65,6 +65,9 @@ PrefabInstance:
     - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 3e0cf1188fc439d49aef7909707c0506, type: 3}
       insertIndex: -1
       addedObject: {fileID: 1453537137226545727}
+    - targetCorrespondingSourceObject: {fileID: 919132149155446097, guid: 3e0cf1188fc439d49aef7909707c0506, type: 3}
+      insertIndex: -1
+      addedObject: {fileID: 2538596546823225342}
   m_SourcePrefab: {fileID: 100100000, guid: 3e0cf1188fc439d49aef7909707c0506, type: 3}
 --- !u!1 &5449619556236221091 stripped
 GameObject:
@@ -135,3 +138,22 @@ MonoBehaviour:
   breakMaterial: 4
   maxHealth: 30
   explosive: 1
+--- !u!114 &2538596546823225342
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 5449619556236221091}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 3849ee379b550244cadc17cd39e1cdca, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CCSliceable
+  kind: 0
+  cutMaterial: {fileID: 2100000, guid: 0e87e7e882dae1e48a089b0ea5408d96, type: 2}
+  dustMaterial: {fileID: 2100000, guid: f1a78812969b5e14cb2abb5ac162a9c2, type: 2}
+  blastRadius: 3.5
+  blastForce: 9
+  minPieceSize: 0.15
+  separation: 1.2

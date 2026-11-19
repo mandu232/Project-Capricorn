@@ -25,20 +25,20 @@ Material:
     m_TexEnvs: []
     m_Ints: []
     m_Floats:
-    - _CloudCover: 0.5
+    - _CloudCover: 0.72
     - _CloudEdge: 0.015
     - _CloudScale: 1.6
     - _Drift: 0.004
     - _MoonSize: 0.15
     m_Colors:
     - _CityGlow: {r: 0.3810918, g: 0.24780047, b: 0.293372, a: 1}
-    - _CloudDark: {r: 0.1, g: 0.1, b: 0.15, a: 1}
-    - _CloudLit: {r: 0.4, g: 0.24, b: 0.28, a: 1}
-    - _CloudMid: {r: 0.16, g: 0.16, b: 0.23, a: 1}
-    - _HorizonColor: {r: 0.26, g: 0.24, b: 0.34, a: 1}
+    - _CloudDark: {r: 0.06, g: 0.06, b: 0.09, a: 1}
+    - _CloudLit: {r: 0.3, g: 0.17, b: 0.2, a: 1}
+    - _CloudMid: {r: 0.1, g: 0.1, b: 0.15, a: 1}
+    - _HorizonColor: {r: 0.16, g: 0.15, b: 0.22, a: 1}
     - _MoonColor: {r: 1.2381744, g: 0.5468542, b: 0.5468542, a: 1}
     - _MoonDir: {r: -0.1233, g: 0.6157, b: 0.7783, a: 0}
     - _MoonHalo: {r: 0.70141065, g: 0.293372, b: 0.33183, a: 1}
-    - _TopColor: {r: 0.08, g: 0.08, b: 0.14, a: 1}
+    - _TopColor: {r: 0.045, g: 0.045, b: 0.08, a: 1}
   m_BuildTextureStacks: []
   m_AllowLocking: 1

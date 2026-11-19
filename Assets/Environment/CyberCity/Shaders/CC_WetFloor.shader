@@ -20,6 +20,11 @@ Shader "CyberCity/WetFloor"
         _StepGrowth ("Ray Step Growth", Float) = 1.09
         [Toggle] _Debug ("Debug: show raw reflection", Float) = 0
         _RainRings ("Raindrop Ring Strength", Float) = 0.6
+        _PuddleMin ("Puddle Mask Low (matte below)", Range(0, 1)) = 0.35
+        _PuddleMax ("Puddle Mask High (full puddle)", Range(0, 1)) = 0.6
+        _DampDarken ("Damp Darkening", Range(0, 1)) = 0.12
+        _RainCover ("Rain Cover Heightmap (R = top surface y)", 2D) = "black" {}
+        _RainCoverRect ("Rain Cover Rect (minX, minZ, 1/sizeX, 1/sizeZ)", Vector) = (0, 0, 0, 0)
     }
 
     SubShader
@@ -44,6 +49,8 @@ Shader "CyberCity/WetFloor"
 
             TEXTURE2D(_Mask);
             SAMPLER(sampler_Mask);
+            TEXTURE2D(_RainCover);
+            SAMPLER(sampler_RainCover);
 
             CBUFFER_START(UnityPerMaterial)
                 float4 _Mask_ST;
@@ -60,6 +67,10 @@ Shader "CyberCity/WetFloor"
                 float _StepGrowth;
                 float _Debug;
                 float _RainRings;
+                half _PuddleMin;
+                half _PuddleMax;
+                half _DampDarken;
+                float4 _RainCoverRect;
             CBUFFER_END
 
             struct Attributes { float4 positionOS : POSITION; };
@@ -101,6 +112,16 @@ Shader "CyberCity/WetFloor"
                 return sum;
             }
 
+            // 1 under a roof / canopy / deck above, 0 in the open. The builder bakes the y of the topmost
+            // surface seen from the sky into _RainCover; a floor well below that surface gets no rain.
+            half RainCover(float3 wp)
+            {
+                float2 cuv = (wp.xz - _RainCoverRect.xy) * _RainCoverRect.zw;
+                if (any(cuv < 0) || any(cuv > 1)) return 0;
+                float top = SAMPLE_TEXTURE2D_LOD(_RainCover, sampler_RainCover, cuv, 0).r;
+                return smoothstep(0.4, 1.0, top - wp.y);
+            }
+
             float2 ToScreen(float3 wp, out float eyeZ)
             {
                 float4 cs = TransformWorldToHClip(wp);
@@ -123,16 +144,19 @@ Shader "CyberCity/WetFloor"
             half4 frag(Varyings i) : SV_Target
             {
                 float3 W = i.positionWS;
-                half m = SAMPLE_TEXTURE2D(_Mask, sampler_Mask, W.xz / _TileSize).r;
-                half wet = lerp(_DampReflectivity, _Reflectivity, m);
+                // mask: distinct puddles (~1) over damp concrete (~0.15); only the puddles stay glossy
+                half m = smoothstep(_PuddleMin, _PuddleMax, SAMPLE_TEXTURE2D(_Mask, sampler_Mask, W.xz / _TileSize).r);
+                half rain = 1 - RainCover(W);
+                m *= lerp(0.2, 1.0, rain);                       // sheltered floor is mostly dry
+                half wet = lerp(_DampReflectivity, _Reflectivity, m) * lerp(0.3, 1.0, rain);
 
-                // rain ripples: flatter in deep puddles, rougher on damp concrete
+                // rain ripples: flatter in deep puddles, rougher on damp concrete; still water under cover
                 float2 q = W.xz * _RippleScale;
                 float t = _Time.y;
                 float2 rn = float2(Noise(q + t * 0.9) - Noise(q * 2.3 - t * 1.3), Noise(q.yx * 1.7 - t * 0.8) - Noise(q * 3.1 + t));
-                float rough = _Ripple * lerp(1.6, 0.6, m);
+                float rough = _Ripple * lerp(1.6, 0.6, m) * lerp(0.1, 1.0, rain);
                 float3 N = normalize(float3(rn.x * rough, 1, rn.y * rough));
-                float3 rings = RainRings(W.xz, t) * _RainRings * m; // drop rings only show where water pools
+                float3 rings = RainRings(W.xz, t) * _RainRings * m * rain; // drop rings only where rain reaches pooled water
                 N = normalize(N + float3(rings.x, 0, rings.y));
 
                 float3 V = normalize(W - _WorldSpaceCameraPos);
@@ -194,7 +218,7 @@ Shader "CyberCity/WetFloor"
                 half mirror = saturate(wet * lerp(fres, 1.0, 0.5 * m));
                 half3 col = refl * _Tint.rgb * mirror + rings.z * 0.06 * _Tint.rgb; // rings catch a little light
                 col = MixFogColor(col, half3(0, 0, 0), i.fog);
-                return half4(col, max(saturate(0.22 + _Darken * m), mirror)); // wet ground is darker everywhere
+                return half4(col, max(saturate(_DampDarken * rain + _Darken * m), mirror)); // wet ground is darker, puddles most
             }
             ENDHLSL
         }

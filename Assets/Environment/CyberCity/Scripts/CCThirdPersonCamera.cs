@@ -1,30 +1,81 @@
+﻿using System.Collections.Generic;
 using UnityEngine;
 using UnityEngine.InputSystem;
 
 // Orbit camera behind the player: mouse / right stick to look, pulls in when a wall is in the way.
+// Heavy: the pivot trails the player (followTime) and the view eases toward the look input (turnTime).
+// Middle mouse / right stick click locks the view on the enemy nearest the screen centre, each further click moves to the
+// next enemy and a click past the last one releases; while
+// locked the camera keeps the enemy ahead, so the player's back / side walk circles it.
 // Lives on the Main Camera; does nothing in edit mode, so scene screenshots keep their framing.
 public class CCThirdPersonCamera : MonoBehaviour
 {
     public Transform target;
     public InputActionAsset actions;
-    public Vector3 targetOffset = new Vector3(0f, 1.8f, 0f);
-    public float distance = 5.5f;
+    public Vector3 targetOffset = new Vector3(0f, 1.6f, 0f);
+    public float distance = 3.5f;
     public float mouseSensitivity = 0.12f;
     public float stickSensitivity = 160f;
     public float minPitch = -35f;
     public float maxPitch = 70f;
+    [Tooltip("Seconds the camera lags behind the player's movement (bigger = heavier).")]
+    public float followTime = 0.18f;
+    [Tooltip("Seconds the view takes to catch up with the look input / the lock-on aim.")]
+    public float turnTime = 0.12f;
+    public float lockRange = 25f;
+    [Tooltip("How far above the enemy's feet the lock aims (m).")]
+    public float lockAimHeight = 1.1f;
+    [Tooltip("Extra downward pitch while locked, so the player stays in frame.")]
+    public float lockPitch = 10f;
+    [Tooltip("Glow material of the hollow ring drawn on the locked enemy.")]
+    public Material lockMarkerMaterial;
+    [Tooltip("Ring size relative to its distance from the camera (constant size on screen).")]
+    public float lockMarkerSize = 0.022f;
     public float collisionRadius = 0.3f;
     public LayerMask collisionMask = ~(1 << 2); // everything except Ignore Raycast (the player)
     public bool lockCursor = true;
 
+    public Transform LockTarget { get; private set; }
+
     InputAction look;
-    float yaw, pitch = 15f, currentDistance;
+    float yaw, pitch = 15f, aimYaw, aimPitch = 15f, yawVel, pitchVel, currentDistance;
+    Vector3 pivot, pivotVel;
+    Transform marker;
 
     void Awake()
     {
         look = actions.FindActionMap("Player", true).FindAction("Look", true);
-        if (target != null) yaw = target.eulerAngles.y;
+        if (target != null) yaw = aimYaw = target.eulerAngles.y;
         currentDistance = distance;
+        if (target != null) pivot = target.position + targetOffset;
+        if (lockMarkerMaterial != null) marker = MakeMarker();
+    }
+
+    // thin flat ring, radius 1, hole radius 0.86, in the XY plane
+    Transform MakeMarker()
+    {
+        const int seg = 48;
+        var v = new Vector3[seg * 2];
+        var tris = new int[seg * 6];
+        for (int i = 0; i < seg; i++)
+        {
+            float a = i * Mathf.PI * 2f / seg;
+            var d = new Vector3(Mathf.Cos(a), Mathf.Sin(a), 0f);
+            v[i * 2] = d;
+            v[i * 2 + 1] = d * 0.86f;
+            int o = i * 2, n = (i + 1) % seg * 2, t = i * 6;
+            tris[t] = o; tris[t + 1] = n; tris[t + 2] = o + 1;
+            tris[t + 3] = o + 1; tris[t + 4] = n; tris[t + 5] = n + 1;
+        }
+        var mesh = new Mesh { name = "LockRing", vertices = v, triangles = tris };
+        mesh.RecalculateBounds();
+        var go = new GameObject("LockMarker");
+        go.AddComponent<MeshFilter>().sharedMesh = mesh;
+        var r = go.AddComponent<MeshRenderer>();
+        r.sharedMaterial = lockMarkerMaterial;
+        r.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;
+        go.SetActive(false);
+        return go.transform;
     }
 
     void OnEnable()
@@ -38,22 +89,96 @@ public class CCThirdPersonCamera : MonoBehaviour
         Cursor.visible = true;
     }
 
+    // each press: no lock -> the enemy nearest the view centre -> the next one ... -> past the last, release.
+    // The order is fixed at the first press (once the view turns to a target it would always rank first again).
+    readonly List<Transform> lockCycle = new List<Transform>();
+    int lockIndex;
+
+    public void CycleLock()
+    {
+        if (LockTarget == null)
+        {
+            lockCycle.Clear();
+            Vector3 fwd = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
+            var scored = new List<(float score, Transform t)>();
+            foreach (var e in FindObjectsByType<CCEnemySpawn>(FindObjectsSortMode.None))
+            {
+                if (!e.isActiveAndEnabled) continue;
+                Vector3 to = e.transform.position - target.position;
+                float d = to.magnitude;
+                if (d > lockRange) continue;
+                float angle = Vector3.Angle(fwd, Vector3.ProjectOnPlane(to, Vector3.up));
+                scored.Add((angle + d * 2f + (angle > 90f ? 1000f : 0f), e.transform)); // in front first
+            }
+            scored.Sort((a, b) => a.score.CompareTo(b.score));
+            foreach (var s in scored) lockCycle.Add(s.t);
+            lockIndex = -1;
+        }
+        LockTarget = null;
+        while (++lockIndex < lockCycle.Count) // skip ones cut or gone out of range since the first press
+        {
+            var t = lockCycle[lockIndex];
+            if (t != null && t.gameObject.activeInHierarchy && (t.position - target.position).magnitude <= lockRange) { LockTarget = t; break; }
+        }
+    }
+
     void LateUpdate()
     {
         if (target == null) return;
-        Vector2 delta = look.ReadValue<Vector2>();
-        bool mouse = look.activeControl != null && look.activeControl.device is Mouse;
-        float scale = mouse ? mouseSensitivity : stickSensitivity * Time.deltaTime;
-        yaw += delta.x * scale;
-        pitch = Mathf.Clamp(pitch - delta.y * scale, minPitch, maxPitch);
+        bool lockPressed = (Mouse.current != null && Mouse.current.middleButton.wasPressedThisFrame)
+                        || (Gamepad.current != null && Gamepad.current.rightStickButton.wasPressedThisFrame);
+        if (lockPressed) CycleLock();
+        // cut (destroyed), disabled or out of range: let go
+        if (LockTarget != null && (!LockTarget.gameObject.activeInHierarchy || (LockTarget.position - target.position).magnitude > lockRange * 1.2f))
+            LockTarget = null;
+
+        float dt = Time.deltaTime;
+        if ((target.position + targetOffset - pivot).sqrMagnitude > 100f) { pivot = target.position + targetOffset; pivotVel = Vector3.zero; } // respawn: snap
+        pivot = Vector3.SmoothDamp(pivot, target.position + targetOffset, ref pivotVel, followTime, Mathf.Infinity, dt);
+        if (LockTarget != null)
+        {
+            Vector3 to = LockTarget.position + Vector3.up * lockAimHeight - pivot;
+            float want = Mathf.Atan2(to.x, to.z) * Mathf.Rad2Deg;
+            aimYaw += Mathf.DeltaAngle(aimYaw, want);
+            float flat = new Vector2(to.x, to.z).magnitude;
+            aimPitch = Mathf.Clamp(-Mathf.Atan2(to.y, flat) * Mathf.Rad2Deg + lockPitch, minPitch, maxPitch);
+        }
+        else
+        {
+            Vector2 delta = look.ReadValue<Vector2>();
+            bool mouse = look.activeControl != null && look.activeControl.device is Mouse;
+            float scale = mouse ? mouseSensitivity : stickSensitivity * dt;
+            aimYaw += delta.x * scale;
+            aimPitch = Mathf.Clamp(aimPitch - delta.y * scale, minPitch, maxPitch);
+        }
+        yaw = Mathf.SmoothDampAngle(yaw, aimYaw, ref yawVel, turnTime, Mathf.Infinity, dt);
+        pitch = Mathf.SmoothDamp(pitch, aimPitch, ref pitchVel, turnTime, Mathf.Infinity, dt);
 
         Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
-        Vector3 pivot = target.position + targetOffset;
         Vector3 back = rot * Vector3.back;
-        float want = distance;
+        float wantDist = distance;
         if (Physics.SphereCast(pivot, collisionRadius, back, out RaycastHit hit, distance, collisionMask, QueryTriggerInteraction.Ignore))
-            want = Mathf.Max(0.6f, hit.distance);
-        currentDistance = want < currentDistance ? want : Mathf.Lerp(currentDistance, want, 6f * Time.deltaTime);
+            wantDist = Mathf.Max(0.6f, hit.distance);
+        currentDistance = wantDist < currentDistance ? wantDist : Mathf.Lerp(currentDistance, wantDist, 6f * dt);
         transform.SetPositionAndRotation(pivot + back * currentDistance, rot);
+
+        if (marker != null)
+        {
+            marker.gameObject.SetActive(LockTarget != null);
+            if (LockTarget != null)
+            {
+                // on the chest, pulled 0.7 m toward the camera so the body doesn't hide it, facing the camera
+                Vector3 at = LockTarget.position + Vector3.up * lockAimHeight;
+                Vector3 toCam = transform.position - at;
+                at += toCam.normalized * Mathf.Min(0.7f, toCam.magnitude * 0.5f);
+                marker.SetPositionAndRotation(at, Quaternion.LookRotation(-toCam));
+                marker.localScale = Vector3.one * (Vector3.Distance(transform.position, at) * lockMarkerSize);
+            }
+        }
+    }
+
+    void OnDestroy()
+    {
+        if (marker != null) Destroy(marker.gameObject);
     }
 }

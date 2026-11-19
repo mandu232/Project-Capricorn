@@ -33,6 +33,6 @@ Material:
     - _SoftFade: 0.2
     - _VerticalFade: 0
     m_Colors:
-    - _Color: {r: 0.11207492, g: 0.35253897, b: 0.3810918, a: 0.12}
+    - _Color: {r: 0.1333515, g: 0.40443808, b: 0.436627, a: 0.16}
   m_BuildTextureStacks: []
   m_AllowLocking: 1
