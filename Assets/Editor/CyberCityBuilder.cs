@@ -1120,9 +1120,9 @@ public static class CyberCityBuilder
     const string PlayerMatDir = "Assets/Materials/Gekkou";
     const string PlayerAnimDir = "Assets/Animation/GEKKOU";
     static readonly string[] PlayerLoopClips = { "Idle", "Walk", "Run", "RunNinja", "WalkBack", "StrafeLeft", "StrafeRight", "BackLeft", "BackRight" };
-    // index = AttackIndex: 0-3 the 4-hit combo, 4 the running slash (CCPlayerController picks it at a run)
-    static readonly string[] PlayerAttackClips = { "KatanaCombo", "Yamato1", "Yamato2", "Yamato3", "RunSlash" };
-    const int PlayerComboHits = 4;
+    // index = AttackIndex: 0-2 the 3-hit combo, 3 the running slash (CCPlayerController picks it at a run)
+    static readonly string[] PlayerAttackClips = { "Yamato1", "Yamato2", "Yamato3", "RunSlash" };
+    const int PlayerComboHits = 3;
     // last Blender frame kept: KatanaCombo's cut follows through by frame 39, then it raises the sword overhead and holds
     // it there for ~2 s (ending the hit on that raise read as a wind-up that never comes down)
     static readonly Dictionary<string, int> PlayerClipEnd = new Dictionary<string, int> { { "KatanaCombo", 39 } };
@@ -1131,6 +1131,11 @@ public static class CyberCityBuilder
     // YamatoComboA holds three separate cuts; each becomes its own hit (Blender frames, split inside the holds)
     static readonly Dictionary<string, (string name, int first, int last)[]> PlayerClipSplit = new Dictionary<string, (string, int, int)[]>
     {
+        { "YamatoComboA", new[] { ("Yamato1", 1, 18), ("Yamato2", 18, 36), ("Yamato3", 36, 57), ("Sheath", 57, 89) } },
+    };
+    // enemies keep the longer cuts: their wind-up is what makes a blow readable and parryable
+    static readonly Dictionary<string, (string name, int first, int last)[]> EnemyClipSplit = new Dictionary<string, (string, int, int)[]>
+    {
         { "YamatoComboA", new[] { ("Yamato1", 1, 33), ("Yamato2", 33, 55), ("Yamato3", 55, 75) } },
     };
     const float AttackExitBlend = 0.2f; // s: attack end pose -> locomotion
@@ -1138,8 +1143,8 @@ public static class CyberCityBuilder
     static string ClipShortName(string take) => take.Substring(take.LastIndexOf('_') + 1);
 
     // names each take after its last "_" part, loops the locomotion clips, trims KatanaCombo and splits YamatoComboA
-    // into its three cuts (player and enemy takes share the same source animation)
-    static void SetupClips(ModelImporter mi)
+    // into its cuts (player and enemy takes share the same source animation, each with its own split)
+    static void SetupClips(ModelImporter mi, Dictionary<string, (string name, int first, int last)[]> split)
     {
         var clips = new List<ModelImporterClipAnimation>();
         foreach (var c in mi.defaultClipAnimations)
@@ -1150,7 +1155,7 @@ public static class CyberCityBuilder
                 clips.Add(new ModelImporterClipAnimation { name = "Guard", takeName = c.takeName, loopTime = true,
                     firstFrame = c.firstFrame + GuardFrame - 1, lastFrame = c.firstFrame + GuardFrame });
             if (PlayerClipEnd.TryGetValue(c.name, out int end)) c.lastFrame = Mathf.Min(c.lastFrame, c.firstFrame + end - 1);
-            if (!PlayerClipSplit.TryGetValue(c.name, out var parts)) { clips.Add(c); continue; }
+            if (!split.TryGetValue(c.name, out var parts)) { clips.Add(c); continue; }
             foreach (var (part, first, last) in parts)
                 clips.Add(new ModelImporterClipAnimation { name = part, takeName = c.takeName,
                     firstFrame = c.firstFrame + first - 1, lastFrame = c.firstFrame + last - 1 });
@@ -1201,7 +1206,7 @@ public static class CyberCityBuilder
             else Debug.LogWarning($"CyberCityBuilder: no Gekkou material for '{src.name}'");
         }
 
-        SetupClips(imp);
+        SetupClips(imp, PlayerClipSplit);
         // the extra clips' armature-only FBX binds to the same bone paths (Generic animation is path based)
         var extra = (ModelImporter)AssetImporter.GetAtPath(PlayerExtraAnimPath);
         if (extra == null) throw new System.Exception("CyberCityBuilder: missing " + PlayerExtraAnimPath + " (run Tools/Characters/gekkou_extra_anims.py)");
@@ -1211,7 +1216,7 @@ public static class CyberCityBuilder
         extra.motionNodeName = "";
         extra.materialImportMode = ModelImporterMaterialImportMode.None;
         extra.preserveHierarchy = true; // its lone root GEKKOU_Rig must stay in the curve paths, as in the player model
-        SetupClips(extra);
+        SetupClips(extra, PlayerClipSplit);
 
         var clipByName = new Dictionary<string, AnimationClip>();
         foreach (var p in new[] { PlayerModelPath, PlayerExtraAnimPath })
@@ -1280,7 +1285,7 @@ public static class CyberCityBuilder
                 next.hasExitTime = true;
                 next.exitTime = exit;
                 next.hasFixedDuration = true;
-                next.duration = AttackExitBlend;
+                next.duration = 0.08f; // the next cut peaks within ~6 frames: a longer blend would smear it
                 next.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Attack");
                 next.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Equals, i + 1, "AttackIndex");
             }
@@ -1538,7 +1543,7 @@ public static class CyberCityBuilder
         imp.motionNodeName = "";
         imp.materialImportMode = ModelImporterMaterialImportMode.None;
         imp.preserveHierarchy = true; // its lone root <NAME>_Rig must stay in the curve paths, as in the model
-        SetupClips(imp);
+        SetupClips(imp, EnemyClipSplit);
         var clips = new Dictionary<string, AnimationClip>();
         foreach (var o in AssetDatabase.LoadAllAssetsAtPath(animPath))
             if (o is AnimationClip ac && !ac.name.StartsWith("__preview__")) clips[ac.name] = ac;

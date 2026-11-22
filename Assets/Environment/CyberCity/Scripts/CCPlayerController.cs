@@ -7,7 +7,7 @@ using UnityEngine.InputSystem;
 // Space (the asset's "Jump" action, bound to Space / gamepad south) rolls toward the input direction.
 // Reads the "Player" map of the project's InputSystem_Actions asset (Move, Sprint, Attack, Jump).
 // Drives the model's Animator: "MoveX" / "MoveZ" (local velocity m/s, 2D locomotion blend),
-// "Attack" trigger + "AttackIndex" (0-3 = 4-hit combo, 4 = running slash).
+// "Attack" trigger + "AttackIndex" (0-2 = 3-hit combo, 3 = running slash).
 // Combo: a press during a hit queues the next one; after a hit ends the next press continues the combo only within
 // comboWindow seconds, otherwise it starts again from hit 1.
 // Each hit, as it starts, turns toward the lock target (or the stick) and steps forward (attackLunge).
@@ -43,7 +43,7 @@ public class CCPlayerController : MonoBehaviour
     static readonly int AttackIndexId = Animator.StringToHash("AttackIndex");
     static readonly int RollId = Animator.StringToHash("Roll");
     static readonly int GuardId = Animator.StringToHash("Guard");
-    const int ComboHits = 4, RunSlashIndex = 4;
+    const int ComboHits = 3, RunSlashIndex = 3; // must match PlayerAttackClips in CyberCityBuilder
     const float AimTurnSpeed = 1500f; // deg/s: a hit turns to its target over a few frames instead of snapping
 
     CharacterController controller;
