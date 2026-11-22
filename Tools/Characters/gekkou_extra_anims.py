@@ -6,7 +6,8 @@
 #   AN_Gekkou_WalkBack  - the walk cycle reversed
 #   AN_Gekkou_StrafeLeft / StrafeRight - the walk with hips turned 90 deg (crossing forward), chest turned to the front
 #   AN_Gekkou_BackLeft / BackRight - the reversed walk with hips turned 45 deg, chest turned to the front
-#   AN_Gekkou_Roll      - procedural forward roll from the idle pose (tuck + 360 deg spin through the hips)
+#   AN_Gekkou_Roll      - procedural forward roll from the idle pose (curl into a ball that turns 360 deg about its
+#                        own centre, low enough to roll over the back)
 # The katana is a root-level bone keyed in armature space, so after changing the spine it is re-keyed every frame to
 # keep its original offset from the right hand; the scabbard (its child in the rig) is put back in the left hand.
 #   blender -b --factory-startup --python Tools/Characters/gekkou_extra_anims.py [-- --check]
@@ -243,9 +244,11 @@ LEG = {}
 for side in ("Left", "Right"):
     LEG[f"mixamorig:{side}UpLeg"] = 100 * probe_sign(f"mixamorig:{side}UpLeg", f"mixamorig:{side}Leg", fwd)   # thigh up
     LEG[f"mixamorig:{side}Leg"] = 120 * probe_sign(f"mixamorig:{side}Leg", f"mixamorig:{side}Foot", -fwd)     # knee folds
-CURL = {"mixamorig:Spine": 25, "mixamorig:Spine1": 25, "mixamorig:Spine2": 20, "mixamorig:Neck": 20, "mixamorig:Head": 20}
+CURL = {"mixamorig:Spine": 35, "mixamorig:Spine1": 35, "mixamorig:Spine2": 30, "mixamorig:Neck": 25, "mixamorig:Head": 20}
 ROLL_FRAMES = 20  # 0.63 s at 30 fps
-ROLL_HIPS = 0.72  # m: hips height when tucked, so the curled head clears the floor upside down
+# m: height of the curled body's centre mid-roll. The ball turns about its own centre, low enough that the back rolls
+# along the floor (spinning about the hips held at 0.72 m read as a flip in the air)
+ROLL_CENTER = 0.42
 
 def smooth(e0, e1, x):
     t = min(1.0, max(0.0, (x - e0) / (e1 - e0)))
@@ -255,18 +258,19 @@ def roll_pose(i, n):
     t = i / (n - 1)
     tuck = smooth(0.0, 0.25, t) * (1 - smooth(0.75, 1.0, t))
     spin = math.tau * smooth(0.12, 0.88, t)   # + about the left axis tips the head forward
-    hb = pbs["mixamorig:Hips"]
-    mw = arm.matrix_world @ hb.matrix
-    head = mw.translation.copy()
-    target = head.copy()
-    target.z = head.z + (ROLL_HIPS - head.z) * tuck
-    left = up.cross(fwd)
-    hb.matrix = arm.matrix_world.inverted() @ (Matrix.Translation(target) @ Matrix.Rotation(spin, 4, left) @ Matrix.Translation(-head) @ mw)
-    bpy.context.view_layer.update()
     for b, deg in CURL.items():
         pbs[b].rotation_quaternion = pbs[b].rotation_quaternion @ Quaternion((1, 0, 0), math.radians(deg) * tuck * SIGN[(b, 'X')])
     for b, deg in LEG.items():
         pbs[b].rotation_quaternion = pbs[b].rotation_quaternion @ Quaternion((1, 0, 0), math.radians(deg) * tuck)
+    bpy.context.view_layer.update()
+    pts = [ws(b) for b in ("mixamorig:Hips", "mixamorig:Spine2", "mixamorig:Head", "mixamorig:LeftLeg", "mixamorig:RightLeg")]
+    centre = sum(pts, Vector()) / len(pts)   # of the curled body
+    target = centre.copy()
+    target.z += (ROLL_CENTER - centre.z) * tuck
+    hb = pbs["mixamorig:Hips"]
+    mw = arm.matrix_world @ hb.matrix
+    left = up.cross(fwd)
+    hb.matrix = arm.matrix_world.inverted() @ (Matrix.Translation(target) @ Matrix.Rotation(spin, 4, left) @ Matrix.Translation(-centre) @ mw)
 
 made.append(bake(idle, [1] * ROLL_FRAMES, {}, "AN_Gekkou_Roll", pose_fn=roll_pose))
 

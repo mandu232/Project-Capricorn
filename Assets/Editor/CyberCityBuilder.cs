@@ -62,6 +62,7 @@ public static class CyberCityBuilder
 
         EnsureFolder(MatDir);
         EnsureFolder(MeshDir);
+        enemyControllers.Clear(); // rebuilt (and their takes reimported) once per build
         ConfigureTextures();
         CreateMaterials();
         ConfigureModels();
@@ -1063,6 +1064,7 @@ public static class CyberCityBuilder
         pc.cameraTransform = cam.transform;
         player.AddComponent<CCRigidbodyPusher>();
         var respawn = player.AddComponent<CCPlayerRespawn>();
+        player.AddComponent<CCPlayerHealth>(); // 100 HP, bar top-left
         var controllerAsset = SetupPlayerAnimation(pc.walkSpeed, pc.sprintSpeed, pc.strafeSpeed);
         var model = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerModelPath);
         var vis = (GameObject)PrefabUtility.InstantiatePrefab(model, player.transform);
@@ -1084,6 +1086,8 @@ public static class CyberCityBuilder
             if (t.name == "Katana_Bend.002_end") cutter.bladeTip = t;
         }
         if (cutter.bladeBase == null || cutter.bladeTip == null) Debug.LogWarning("CyberCityBuilder: katana blade bones not found");
+        cutter.clashMaterial = Glow("G_Spark", "T_GlowRadial", Color.white * 2.5f, 0f, 0f, 0f); // clash sparks, tinted per particle
+        AddStaggerPose(vis, "Katana");
         // the holo ring around the head is skinned to the hips, so it tumbled with every roll and swing: bake it once
         // in the default pose and hang it on the Player root, which only moves and turns
         var ringSkin = vis.transform.Find("Info_circle_Geo")?.GetComponent<SkinnedMeshRenderer>();
@@ -1119,8 +1123,11 @@ public static class CyberCityBuilder
     // index = AttackIndex: 0-3 the 4-hit combo, 4 the running slash (CCPlayerController picks it at a run)
     static readonly string[] PlayerAttackClips = { "KatanaCombo", "Yamato1", "Yamato2", "Yamato3", "RunSlash" };
     const int PlayerComboHits = 4;
-    // last Blender frame kept: KatanaCombo ends with ~1.2 s of standing still that locked movement
-    static readonly Dictionary<string, int> PlayerClipEnd = new Dictionary<string, int> { { "KatanaCombo", 52 } };
+    // last Blender frame kept: KatanaCombo's cut follows through by frame 39, then it raises the sword overhead and holds
+    // it there for ~2 s (ending the hit on that raise read as a wind-up that never comes down)
+    static readonly Dictionary<string, int> PlayerClipEnd = new Dictionary<string, int> { { "KatanaCombo", 39 } };
+    // the block: KatanaCombo's frame 10 (blade held flat across the chest) as a still, looping pose
+    const int GuardFrame = 10;
     // YamatoComboA holds three separate cuts; each becomes its own hit (Blender frames, split inside the holds)
     static readonly Dictionary<string, (string name, int first, int last)[]> PlayerClipSplit = new Dictionary<string, (string, int, int)[]>
     {
@@ -1129,6 +1136,29 @@ public static class CyberCityBuilder
     const float AttackExitBlend = 0.2f; // s: attack end pose -> locomotion
 
     static string ClipShortName(string take) => take.Substring(take.LastIndexOf('_') + 1);
+
+    // names each take after its last "_" part, loops the locomotion clips, trims KatanaCombo and splits YamatoComboA
+    // into its three cuts (player and enemy takes share the same source animation)
+    static void SetupClips(ModelImporter mi)
+    {
+        var clips = new List<ModelImporterClipAnimation>();
+        foreach (var c in mi.defaultClipAnimations)
+        {
+            c.name = ClipShortName(c.takeName);
+            c.loopTime = System.Array.IndexOf(PlayerLoopClips, c.name) >= 0; // Blender loops end on a copy of frame 1, as Unity expects
+            if (c.name == "KatanaCombo")
+                clips.Add(new ModelImporterClipAnimation { name = "Guard", takeName = c.takeName, loopTime = true,
+                    firstFrame = c.firstFrame + GuardFrame - 1, lastFrame = c.firstFrame + GuardFrame });
+            if (PlayerClipEnd.TryGetValue(c.name, out int end)) c.lastFrame = Mathf.Min(c.lastFrame, c.firstFrame + end - 1);
+            if (!PlayerClipSplit.TryGetValue(c.name, out var parts)) { clips.Add(c); continue; }
+            foreach (var (part, first, last) in parts)
+                clips.Add(new ModelImporterClipAnimation { name = part, takeName = c.takeName,
+                    firstFrame = c.firstFrame + first - 1, lastFrame = c.firstFrame + last - 1 });
+        }
+        mi.clipAnimations = clips.ToArray();
+        mi.animationCompression = ModelImporterAnimationCompression.Off; // keep the katana exactly in the hand
+        mi.SaveAndReimport();
+    }
 
     // Ground speed of the in-place loops, measured in Blender from the planted toe's velocity
     // (Tools/Characters: Walk 1.14 m/s, Run 4.54 m/s). Unity can't derive it (no root motion in the clips).
@@ -1171,23 +1201,6 @@ public static class CyberCityBuilder
             else Debug.LogWarning($"CyberCityBuilder: no Gekkou material for '{src.name}'");
         }
 
-        void SetupClips(ModelImporter mi)
-        {
-            var clips = new List<ModelImporterClipAnimation>();
-            foreach (var c in mi.defaultClipAnimations)
-            {
-                c.name = ClipShortName(c.takeName);
-                c.loopTime = System.Array.IndexOf(PlayerLoopClips, c.name) >= 0; // Blender loops end on a copy of frame 1, as Unity expects
-                if (PlayerClipEnd.TryGetValue(c.name, out int end)) c.lastFrame = Mathf.Min(c.lastFrame, c.firstFrame + end - 1);
-                if (!PlayerClipSplit.TryGetValue(c.name, out var parts)) { clips.Add(c); continue; }
-                foreach (var (part, first, last) in parts)
-                    clips.Add(new ModelImporterClipAnimation { name = part, takeName = c.takeName,
-                        firstFrame = c.firstFrame + first - 1, lastFrame = c.firstFrame + last - 1 });
-            }
-            mi.clipAnimations = clips.ToArray();
-            mi.animationCompression = ModelImporterAnimationCompression.Off; // keep the katana exactly in the hand
-            mi.SaveAndReimport();
-        }
         SetupClips(imp);
         // the extra clips' armature-only FBX binds to the same bone paths (Generic animation is path based)
         var extra = (ModelImporter)AssetImporter.GetAtPath(PlayerExtraAnimPath);
@@ -1292,6 +1305,19 @@ public static class CyberCityBuilder
         rollOut.hasFixedDuration = true;
         rollOut.duration = 0.12f;
         rollOut.exitTime = Mathf.Clamp01(1f - 0.12f / roll.motion.averageDuration);
+        // block (right mouse): held guard pose while "Guard" is on
+        ctrl.AddParameter("Guard", AnimatorControllerParameterType.Bool);
+        var guard = sm.AddState("Guard", new Vector3(300f, -240f, 0f));
+        guard.motion = Clip("Guard");
+        guard.tag = "Guard";
+        var guardIn = loco.AddTransition(guard);
+        guardIn.hasExitTime = false;
+        guardIn.duration = 0.08f;
+        guardIn.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Guard");
+        var guardOut = guard.AddTransition(loco);
+        guardOut.hasExitTime = false;
+        guardOut.duration = 0.12f;
+        guardOut.AddCondition(UnityEditor.Animations.AnimatorConditionMode.IfNot, 0f, "Guard");
 
         EditorUtility.SetDirty(ctrl);
         AssetDatabase.SaveAssets();
@@ -1391,10 +1417,13 @@ public static class CyberCityBuilder
         go.name = $"{role}_{System.IO.Path.GetFileName(kind.model).Split('_')[0]}" + (wave > 0 ? $"_Wave{wave}" : "");
         go.transform.SetPositionAndRotation(new Vector3(x, y, z), Quaternion.Euler(0f, yaw, 0f));
         go.transform.localScale = Vector3.one * kind.scale;
-        var cap = go.AddComponent<CapsuleCollider>();
-        cap.height = kind.height / kind.scale;
-        cap.radius = kind.radius / kind.scale;
-        cap.center = new Vector3(0f, cap.height * 0.5f, 0f);
+        // body: blocks the player, is what the katana cuts, and walks (CCEnemyAI)
+        var cc = go.AddComponent<CharacterController>();
+        cc.height = kind.height / kind.scale;
+        cc.radius = kind.radius / kind.scale;
+        cc.center = new Vector3(0f, cc.height * 0.5f, 0f);
+        cc.stepOffset = 0.3f / kind.scale;
+        cc.slopeLimit = 50f;
         var spawn = go.AddComponent<CCEnemySpawn>();
         spawn.role = role;
         spawn.aggroRadius = kind.aggro;
@@ -1403,8 +1432,190 @@ public static class CyberCityBuilder
         slice.kind = CCSliceable.Kind.Enemy;
         slice.cutMaterial = mats["E_NeonRed"];
         slice.dustMaterial = Glow("G_RedDust", "T_GlowRadial", new Color(1f, 0.06f, 0.05f) * 1.6f, 0f, 0f, 0f);
+        SetupEnemyAI(go, role, kind.model, kind.scale);
         if (wave > 0) go.SetActive(false); // reinforcements appear when the AI system spawns the wave
         return spawn;
+    }
+
+    // ---- enemy animation + AI. Takes come from Tools/Characters/enemy_anims.py (GEKKOU's clips retargeted onto each
+    // rig, weapon carried in the right hand): <DIR>/<NAME>_anims.fbx next to each model.
+    const string EnemyAnimDir = "Assets/Animation/Enemies";
+    static readonly string[] EnemyAttackClips = { "KatanaCombo", "Yamato1", "Yamato2", "Yamato3" };
+    // DRIZZLE fights with a staff: its own takes (enemy_anims.py staff_takes): one sweeping melee hit, and the slam
+    // that casts the ground rune (state "Cast", trigger "Cast"); the staff meets the floor 0.70 s into the 1.6 s clip
+    static readonly Dictionary<string, string[]> EnemyAttackOverride = new Dictionary<string, string[]> { { "DRIZZLE", new[] { "StaffSwing" } } };
+    static readonly Dictionary<string, (string clip, float impact)> EnemyCast =
+        new Dictionary<string, (string, float)> { { "DRIZZLE", ("StaffSlam", 0.70f / 1.6f) } };
+    // weapon root bone (kept in the hand by CCStaggerPose; null = unarmed), the edge from base to tip, extra edge past the tip
+    static readonly Dictionary<string, (string root, string tipBase, string tip, float extend)> EnemyWeapons =
+        new Dictionary<string, (string, string, string, float)>
+        {
+            { "SAMIDALE", ("Pipe", "Pipe_Handle", "Pipe_Ribon", 0.15f) },
+            { "KASA", ("Katana", "Katana_Handle", "Katana_Bend.002", 0.35f) },
+            { "KURENAI", (null, "mixamorig:RightForeArm", "mixamorig:RightHand", 0.15f) }, // fists
+            { "SHOGUN", ("Katana", "Katana_Handle", "Katana_Bend.002", 0.35f) },
+            { "DRIZZLE", ("Stick", "Stick_Handle", "Stick_Bend.002", 0.3f) },
+        };
+    // attack playback speed (slower = longer, readable wind-up), longest chain, stun / knockback multipliers
+    static readonly Dictionary<CCEnemySpawn.Role, (float attackSpeed, int chain, float stun, float knock)> EnemyTuning =
+        new Dictionary<CCEnemySpawn.Role, (float, int, float, float)>
+        {
+            { CCEnemySpawn.Role.Grunt, (0.85f, 2, 1f, 1f) },
+            { CCEnemySpawn.Role.Ranged, (0.85f, 1, 1f, 1f) },
+            { CCEnemySpawn.Role.Elite, (0.95f, 3, 0.85f, 0.8f) },
+            { CCEnemySpawn.Role.MiniBoss, (0.85f, 3, 0.75f, 0.6f) },
+            { CCEnemySpawn.Role.Boss, (0.75f, 3, 0.65f, 0.4f) },
+        };
+    static readonly Dictionary<string, RuntimeAnimatorController> enemyControllers = new Dictionary<string, RuntimeAnimatorController>();
+
+    static void SetupEnemyAI(GameObject go, CCEnemySpawn.Role role, string model, float scale)
+    {
+        string key = Path.GetFileName(model).Split('_')[0];
+        var bones = new Dictionary<string, Transform>();
+        foreach (var t in go.GetComponentsInChildren<Transform>(true)) bones[t.name] = t;
+        Transform B(string n) => n != null && bones.TryGetValue(n, out var t) ? t : null;
+        // clip ground speeds scale with the body: GEKKOU's hips stand 0.82 m high
+        var hips = B("mixamorig:Hips");
+        float size = hips != null ? (hips.position.y - go.transform.position.y) / 0.82f : scale;
+        var tune = EnemyTuning[role];
+
+        var anim = go.GetComponent<Animator>();
+        if (anim == null) anim = go.AddComponent<Animator>();
+        anim.runtimeAnimatorController = EnemyController(model, key, size, tune.attackSpeed);
+        anim.applyRootMotion = false;
+        anim.cullingMode = AnimatorCullingMode.AlwaysAnimate; // the weapon is tracked even off screen
+
+        var w = EnemyWeapons[key];
+        var ai = go.AddComponent<CCEnemyAI>();
+        ai.animator = anim;
+        ai.weaponBase = B(w.tipBase);
+        ai.weaponTip = B(w.tip);
+        ai.tipExtend = w.extend * scale;
+        if (!ai.HasWeapon) Debug.LogWarning($"CyberCityBuilder: {go.name} weapon bones {w.tipBase} / {w.tip} not found");
+        ai.moveSpeed = 2.2f * size;
+        ai.attackRange = (key == "KURENAI" ? 1.5f : 2.1f) * scale;
+        ai.holdDistance = ai.attackRange + 1.6f;
+        ai.comboHits = EnemyAttackOverride.TryGetValue(key, out var own) ? own.Length : EnemyAttackClips.Length;
+        ai.maxChain = Mathf.Min(tune.chain, ai.comboHits);
+        ai.staggerScale = tune.stun;
+        ai.knockbackScale = tune.knock;
+        ai.holdPosition = role == CCEnemySpawn.Role.Ranged; // holds its perch
+        if (role == CCEnemySpawn.Role.Ranged)
+        {
+            // stick slam -> rune under the player -> pillar of light 1.5 s later
+            ai.canCast = true;
+            if (EnemyCast.TryGetValue(key, out var cast)) ai.castImpactTime = cast.impact;
+            ai.runeMaterial = Glow("G_Rune", null, CCRuneBlast.RuneColor * 2f, 0f, 0f, 0f);       // flat on the floor: no depth fade
+            ai.pillarMaterial = Glow("G_RunePillar", null, CCRuneBlast.RuneColor * 3f, 1.2f, 1f, 0.3f); // fresnel edges, fades upward
+            ai.sparkMaterial = Glow("G_Spark", "T_GlowRadial", Color.white * 2.5f, 0f, 0f, 0f);
+        }
+        if (role == CCEnemySpawn.Role.Elite) ai.cooldown = new Vector2(0.8f, 1.8f);
+        ai.staggerPose = AddStaggerPose(go, w.root);
+    }
+
+    static CCStaggerPose AddStaggerPose(GameObject vis, string weaponRoot)
+    {
+        var sp = vis.AddComponent<CCStaggerPose>();
+        foreach (var t in vis.GetComponentsInChildren<Transform>(true))
+        {
+            if (t.name == "mixamorig:Spine") sp.spine = t;
+            if (weaponRoot != null && t.name == weaponRoot && t.parent != null && !t.parent.name.StartsWith("mixamorig")) sp.followers = new[] { t };
+        }
+        if (sp.spine == null) Debug.LogWarning($"CyberCityBuilder: {vis.name} has no mixamorig:Spine for the stagger pose");
+        return sp;
+    }
+
+    // AC_<NAME>: Speed blend tree (Idle / Walk / Run at their ground speeds) + the 4 combo hits as a chain, like AC_Gekkou
+    static RuntimeAnimatorController EnemyController(string model, string key, float size, float attackSpeed)
+    {
+        if (enemyControllers.TryGetValue(model, out var cached) && cached != null) return cached;
+        string animPath = $"Assets/Models/{Path.GetDirectoryName(model).Replace('\\', '/')}/{key}_anims.fbx";
+        var imp = (ModelImporter)AssetImporter.GetAtPath(animPath);
+        if (imp == null) throw new System.Exception($"CyberCityBuilder: missing {animPath} (run Tools/Characters/enemy_anims.py)");
+        imp.importAnimation = true;
+        imp.animationType = ModelImporterAnimationType.Generic;
+        imp.avatarSetup = ModelImporterAvatarSetup.CreateFromThisModel;
+        imp.motionNodeName = "";
+        imp.materialImportMode = ModelImporterMaterialImportMode.None;
+        imp.preserveHierarchy = true; // its lone root <NAME>_Rig must stay in the curve paths, as in the model
+        SetupClips(imp);
+        var clips = new Dictionary<string, AnimationClip>();
+        foreach (var o in AssetDatabase.LoadAllAssetsAtPath(animPath))
+            if (o is AnimationClip ac && !ac.name.StartsWith("__preview__")) clips[ac.name] = ac;
+        AnimationClip Clip(string n) => clips.TryGetValue(n, out var c) ? c
+            : throw new System.Exception($"CyberCityBuilder: {key} clip '{n}' not found (have: {string.Join(", ", clips.Keys)})");
+
+        EnsureFolder(EnemyAnimDir);
+        string path = $"{EnemyAnimDir}/AC_{key}.controller";
+        AssetDatabase.DeleteAsset(path);
+        var ctrl = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(path);
+        ctrl.AddParameter("Speed", AnimatorControllerParameterType.Float);
+        ctrl.AddParameter("Attack", AnimatorControllerParameterType.Trigger);
+        ctrl.AddParameter("AttackIndex", AnimatorControllerParameterType.Int);
+        var sm = ctrl.layers[0].stateMachine;
+        var loco = ctrl.CreateBlendTreeInController("Locomotion", out var tree, 0);
+        tree.blendType = UnityEditor.Animations.BlendTreeType.Simple1D;
+        tree.blendParameter = "Speed";
+        tree.useAutomaticThresholds = false;
+        tree.AddChild(Clip("Idle"), 0f);
+        tree.AddChild(Clip("Walk"), WalkClipSpeed * size);
+        tree.AddChild(Clip("Run"), RunClipSpeed * size);
+        sm.defaultState = loco;
+
+        var attackClips = EnemyAttackOverride.TryGetValue(key, out var own) ? own : EnemyAttackClips;
+        var states = new UnityEditor.Animations.AnimatorState[attackClips.Length];
+        for (int i = 0; i < states.Length; i++)
+        {
+            var st = states[i] = sm.AddState("Attack" + i, new Vector3(300f, 120f * i, 0f));
+            st.motion = Clip(attackClips[i]);
+            st.tag = "Attack";
+            st.speed = attackSpeed;
+            var into = loco.AddTransition(st);
+            into.hasExitTime = false;
+            into.duration = 0.12f;
+            into.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Attack");
+            into.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Equals, i, "AttackIndex");
+        }
+        for (int i = 0; i < states.Length; i++)
+        {
+            var st = states[i];
+            float exit = Mathf.Clamp01(1f - AttackExitBlend * attackSpeed / st.motion.averageDuration);
+            if (i + 1 < states.Length)
+            {
+                var next = st.AddTransition(states[i + 1]);
+                next.hasExitTime = true;
+                next.exitTime = exit;
+                next.hasFixedDuration = true;
+                next.duration = AttackExitBlend;
+                next.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Attack");
+                next.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Equals, i + 1, "AttackIndex");
+            }
+            var back = st.AddTransition(loco);
+            back.hasExitTime = true;
+            back.hasFixedDuration = true;
+            back.duration = AttackExitBlend;
+            back.exitTime = exit;
+        }
+        if (EnemyCast.TryGetValue(key, out var cast))
+        {
+            ctrl.AddParameter("Cast", AnimatorControllerParameterType.Trigger);
+            var st = sm.AddState("Cast", new Vector3(300f, -120f, 0f));
+            st.motion = Clip(cast.clip);
+            st.tag = "Attack";
+            var into = loco.AddTransition(st);
+            into.hasExitTime = false;
+            into.duration = 0.12f;
+            into.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Cast");
+            var back = st.AddTransition(loco);
+            back.hasExitTime = true;
+            back.hasFixedDuration = true;
+            back.duration = AttackExitBlend;
+            back.exitTime = Mathf.Clamp01(1f - AttackExitBlend / st.motion.averageDuration);
+        }
+        EditorUtility.SetDirty(ctrl);
+        AssetDatabase.SaveAssets();
+        enemyControllers[model] = ctrl;
+        return ctrl;
     }
 
     static void Checkpoint(Transform parent, string name, Vector3 pos, float yaw, Vector3 size)

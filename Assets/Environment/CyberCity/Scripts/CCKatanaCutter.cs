@@ -4,9 +4,17 @@ using UnityEngine.InputSystem;
 
 // On the player: while an attack swing moves the blade fast, sweeps the katana (handle -> tip) every frame and cuts
 // each CCSliceable it passes through along the plane the blade sweeps (blade x swing direction). Each object is cut
-// once per swing. Runs after the Animator and CCSpringBones so it sees this frame's pose.
+// once per swing. Runs after the Animator, CCSpringBones and the enemies' weapon tracking so it sees this frame's pose.
 // Weight: the first cut of a swing freezes time for a moment (hitstop), kicks the camera along the swing and rumbles
 // the gamepad; enemies and the finishers (Yamato3, RunSlash) hit harder than props.
+// Melee resolution, in this order each frame:
+//   1. clash: the swinging katana meets an attacking enemy's weapon, or cuts into an enemy whose blow is mid-swing
+//      (the two strikes meet) -> sparks burst, long hitstop, both are knocked back and stunned (the enemy longer);
+//      the rest of the swing cuts nothing. An enemy caught in its wind-up or recovery is cut as usual.
+//   2. cuts (above)
+//   3. enemy hits: a fast-moving enemy weapon touching the player's capsule costs hitDamage health and knocks the
+//      player back (not while rolling). Guarding and facing the attacker deflects it instead: no damage, a short
+//      stun for the player and a long one for the enemy, with the clash's sparks.
 [DefaultExecutionOrder(1100)]
 public class CCKatanaCutter : MonoBehaviour
 {
@@ -32,6 +40,28 @@ public class CCKatanaCutter : MonoBehaviour
     [Tooltip("Gamepad rumble (0-1, low / high motor).")]
     public Vector2 rumble = new Vector2(0.35f, 0.8f);
 
+    [Header("Clash (blade meets enemy weapon)")]
+    [Tooltip("How close (m) the two blades must pass to clash.")]
+    public float clashRadius = 0.45f;
+    public Material clashMaterial;
+    public float clashHitStop = 0.16f;
+    public float clashShake = 2.4f;
+    [Tooltip("Knockback speed (m/s) and stun (s): player.")]
+    public float playerKnockback = 5f, playerStun = 0.4f;
+    [Tooltip("Knockback speed (m/s) and stun (s): enemy. The enemy is always stunned longer than the player.")]
+    public float enemyKnockback = 6.5f, enemyStun = 1.1f;
+
+    [Header("Block (deflecting a hit from the front)")]
+    public float deflectKnockback = 2f;
+    public float deflectPlayerStun = 0.2f;
+    public float deflectEnemyStun = 1.5f;
+
+    [Header("Getting hit")]
+    public float hitDamage = 10f;
+    public float hitKnockback = 4f;
+    public float hitStun = 0.45f;
+    public float hitShake = 1.8f;
+
     static readonly int FinisherA = Animator.StringToHash("Yamato3");
     static readonly int FinisherB = Animator.StringToHash("RunSlash");
 
@@ -39,16 +69,21 @@ public class CCKatanaCutter : MonoBehaviour
     readonly Collider[] hits = new Collider[32];
     Vector3 prevBase, prevTip, prevRoot;
     int swing;
-    bool primed, impactThisSwing, stopping, rumbling;
+    bool primed, impactThisSwing, clashedThisSwing, stopping, rumbling;
     float stopUntil, rumbleUntil, savedScale = 1f;
     CCThirdPersonCamera cam;
+    CCPlayerController player;
+    CCPlayerHealth health;
     // the strongest cut this frame: one impact per swing, at its heaviest
     float frameWeight;
     Vector3 frameDir;
+    CCEnemyAI meeting; // an enemy mid-blow that the sweep ran into this frame
 
     void Start()
     {
         if (Camera.main != null) cam = Camera.main.GetComponent<CCThirdPersonCamera>();
+        player = GetComponent<CCPlayerController>();
+        health = GetComponent<CCPlayerHealth>();
     }
 
     // runs at any time scale, so it ends the freeze it started
@@ -73,20 +108,31 @@ public class CCKatanaCutter : MonoBehaviour
         Vector3 b = bladeBase.position, t = bladeTip.position, root = transform.position;
         var state = animator.GetCurrentAnimatorStateInfo(0);
         bool attacking = state.IsTag("Attack") || (animator.IsInTransition(0) && animator.GetNextAnimatorStateInfo(0).IsTag("Attack"));
-        if (!attacking || state.fullPathHash != swing) { cutThisSwing.Clear(); impactThisSwing = false; }
+        if (!attacking || state.fullPathHash != swing) { cutThisSwing.Clear(); impactThisSwing = false; clashedThisSwing = false; }
         swing = state.fullPathHash;
         frameWeight = 0f;
 
-        if (primed && attacking && Time.deltaTime > 0f)
+        if (primed && attacking && !clashedThisSwing && Time.deltaTime > 0f && (player == null || !player.Staggered))
         {
             Vector3 tipVel = ((t - prevTip) - (root - prevRoot)) / Time.deltaTime;
             Vector3 normal = Vector3.Cross(t - b, tipVel);
             if (tipVel.magnitude > minBladeSpeed && normal.sqrMagnitude > 1e-6f)
             {
-                normal.Normalize();
-                Sweep(b, t, b, normal, tipVel);                                // the blade now
-                Sweep(prevTip, t, b, normal, tipVel);                          // the arc the tip swept
-                Sweep((prevBase + prevTip) * 0.5f, (b + t) * 0.5f, b, normal, tipVel);
+                if (TryClash(b, t, tipVel.normalized)) clashedThisSwing = true;
+                else
+                {
+                    normal.Normalize();
+                    meeting = null;
+                    Sweep(b, t, b, normal, tipVel);                                // the blade now
+                    Sweep(prevTip, t, b, normal, tipVel);                          // the arc the tip swept
+                    Sweep((prevBase + prevTip) * 0.5f, (b + t) * 0.5f, b, normal, tipVel);
+                    if (meeting != null)
+                    {
+                        CCCombat.SegmentDistance(b, t, meeting.BladeBase, meeting.BladeTip, out var pa, out var pb);
+                        Clash(meeting, (pa + pb) * 0.5f, tipVel.normalized);
+                        clashedThisSwing = true;
+                    }
+                }
             }
         }
         prevBase = b; prevTip = t; prevRoot = root;
@@ -98,6 +144,7 @@ public class CCKatanaCutter : MonoBehaviour
             bool finisher = state.shortNameHash == FinisherA || state.shortNameHash == FinisherB;
             Impact(frameWeight, frameDir, finisher ? finisherScale : 1f);
         }
+        EnemyHits();
     }
 
     void Sweep(Vector3 p0, Vector3 p1, Vector3 onPlane, Vector3 normal, Vector3 tipVel)
@@ -106,11 +153,89 @@ public class CCKatanaCutter : MonoBehaviour
         for (int i = 0; i < n; i++)
         {
             var s = hits[i].GetComponentInParent<CCSliceable>();
-            if (s == null || !s.CanCut || !cutThisSwing.Add(s)) continue;
+            if (s == null || !s.CanCut || cutThisSwing.Contains(s)) continue;
             bool enemy = s.kind == CCSliceable.Kind.Enemy;
+            var ai = enemy ? s.GetComponent<CCEnemyAI>() : null;
+            // cutting into an enemy whose own blow is coming in: the two strikes meet instead (resolved after the sweep)
+            if (ai != null && ai.HasWeapon && ai.Swinging) { if (meeting == null) meeting = ai; continue; }
+            cutThisSwing.Add(s);
             if (!s.Slice(onPlane, normal, tipVel.normalized * cutPush)) continue;
+            if (ai != null) ai.enabled = false; // cut down: out of the fight this very frame
             float w = enemy ? 2f : 1f;
             if (w > frameWeight) { frameWeight = w; frameDir = tipVel.normalized; }
+        }
+    }
+
+    // the katana now and the arc its tip swept, against each armed enemy weapon (now and its tip's arc)
+    bool TryClash(Vector3 b, Vector3 t, Vector3 swingDir)
+    {
+        CCEnemyAI best = null;
+        float bestD = clashRadius;
+        Vector3 point = Vector3.zero;
+        foreach (var e in CCCombat.Enemies)
+        {
+            if (!e.isActiveAndEnabled || !e.HasWeapon || !e.Armed) continue;
+            if ((e.BladeTip - t).sqrMagnitude > 16f && (e.BladeBase - b).sqrMagnitude > 16f) continue;
+            Check(b, t, e.BladeBase, e.BladeTip);
+            Check(b, t, e.PrevTip, e.BladeTip);
+            Check(prevTip, t, e.BladeBase, e.BladeTip);
+            Check(prevTip, t, e.PrevTip, e.BladeTip);
+
+            void Check(Vector3 p0, Vector3 p1, Vector3 q0, Vector3 q1)
+            {
+                float d = CCCombat.SegmentDistance(p0, p1, q0, q1, out var a, out var c);
+                if (d < bestD) { bestD = d; best = e; point = (a + c) * 0.5f; }
+            }
+        }
+        if (best == null) return false;
+        Clash(best, point, swingDir);
+        return true;
+    }
+
+    void Clash(CCEnemyAI e, Vector3 point, Vector3 swingDir) =>
+        Clash(e, point, swingDir, playerKnockback, playerStun, enemyStun);
+
+    void Clash(CCEnemyAI e, Vector3 point, Vector3 swingDir, float pKnock, float pStun, float eStun)
+    {
+        Vector3 away = CCCombat.Flat(e.transform.position - transform.position);
+        away = away.sqrMagnitude > 1e-4f ? away.normalized : transform.forward;
+        e.SpendSwing();
+        // the enemy is always out longer than the player, however tough it is
+        e.Stagger(away * enemyKnockback, Mathf.Max(eStun * e.staggerScale, pStun + 0.3f));
+        if (player != null) player.Stagger(-away * pKnock, pStun);
+        CCClashFX.Spawn(point, clashMaterial, swingDir);
+        Freeze(clashHitStop);
+        if (cam != null) cam.Impact(swingDir, clashShake);
+        Rumble(1f, 1f, clashHitStop + 0.15f);
+    }
+
+    // enemy weapons that are swinging fast and touch the player's body
+    void EnemyHits()
+    {
+        if (player == null || player.Rolling || player.Staggered || (health != null && health.Dead)) return;
+        var cc = player.Body;
+        Vector3 c = player.transform.TransformPoint(cc.center);
+        float half = Mathf.Max(0f, cc.height * 0.5f - cc.radius);
+        Vector3 c0 = c - Vector3.up * half, c1 = c + Vector3.up * half;
+        foreach (var e in CCCombat.Enemies)
+        {
+            if (!e.isActiveAndEnabled || !e.HasWeapon || !e.Swinging) continue;
+            if (!e.Touches(c0, c1, cc.radius + bladeRadius, out var at)) continue;
+            Vector3 push = CCCombat.Flat(player.transform.position - e.transform.position);
+            push = push.sqrMagnitude > 1e-4f ? push.normalized : -player.transform.forward;
+            if (player.Guarding && Vector3.Dot(player.transform.forward, -push) > 0.3f)
+            {
+                // blocked from the front: the blow is knocked aside, the player barely rocks, the enemy reels
+                Clash(e, at, e.SwingDir, deflectKnockback, deflectPlayerStun, deflectEnemyStun);
+                return;
+            }
+            e.SpendSwing();
+            if (health != null) health.Damage(hitDamage, push * hitKnockback, hitStun);
+            else player.Stagger(push * hitKnockback, hitStun);
+            Freeze(0.07f);
+            if (cam != null) cam.Impact(e.SwingDir, hitShake);
+            Rumble(0.8f, 0.5f, 0.2f);
+            return; // one hit a frame
         }
     }
 
@@ -119,21 +244,27 @@ public class CCKatanaCutter : MonoBehaviour
     {
         bool enemy = weight > 1.5f;
         float stop = (enemy ? enemyHitStop : propHitStop) * scale;
-        if (stop > 0f)
-        {
-            if (!stopping) savedScale = Time.timeScale;
-            stopping = true;
-            stopUntil = Mathf.Max(stopUntil, Time.unscaledTime + stop);
-            Time.timeScale = hitStopScale;
-        }
+        Freeze(stop);
         if (cam != null) cam.Impact(swingDir, (enemy ? enemyShake : propShake) * scale);
+        float k = (enemy ? 1f : 0.5f) * Mathf.Min(scale, 1.5f);
+        Rumble(rumble.x * k, rumble.y * k, stop + 0.08f);
+    }
+
+    void Freeze(float seconds)
+    {
+        if (seconds <= 0f) return;
+        if (!stopping) savedScale = Time.timeScale;
+        stopping = true;
+        stopUntil = Mathf.Max(stopUntil, Time.unscaledTime + seconds);
+        Time.timeScale = hitStopScale;
+    }
+
+    void Rumble(float low, float high, float seconds)
+    {
         var pad = Gamepad.current;
-        if (pad != null)
-        {
-            float k = (enemy ? 1f : 0.5f) * Mathf.Min(scale, 1.5f);
-            pad.SetMotorSpeeds(Mathf.Clamp01(rumble.x * k), Mathf.Clamp01(rumble.y * k));
-            rumbling = true;
-            rumbleUntil = Time.unscaledTime + stop + 0.08f;
-        }
+        if (pad == null) return;
+        pad.SetMotorSpeeds(Mathf.Clamp01(low), Mathf.Clamp01(high));
+        rumbling = true;
+        rumbleUntil = Mathf.Max(rumbleUntil, Time.unscaledTime + seconds);
     }
 }
