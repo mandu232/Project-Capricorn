@@ -1119,7 +1119,8 @@ public static class CyberCityBuilder
     const string PlayerExtraAnimPath = "Assets/Models/GEKKOU/GEKKOU_anims_extra.fbx";
     const string PlayerMatDir = "Assets/Materials/Gekkou";
     const string PlayerAnimDir = "Assets/Animation/GEKKOU";
-    static readonly string[] PlayerLoopClips = { "Idle", "Walk", "Run", "RunNinja", "WalkBack", "StrafeLeft", "StrafeRight", "BackLeft", "BackRight" };
+    static readonly string[] PlayerLoopClips = { "Idle", "Walk", "Run", "RunNinja", "WalkBack", "StrafeLeft", "StrafeRight", "BackLeft", "BackRight",
+        "KendoIdle", "KendoWalkF", "KendoWalkB", "KendoWalkL", "KendoWalkR" };
     // index = AttackIndex: 0-3 the 4-hit combo, 4 the running slash (CCPlayerController picks it at a run)
     static readonly string[] PlayerAttackClips = { "KatanaCombo", "Yamato1", "Yamato2", "Yamato3", "RunSlash" };
     const int PlayerComboHits = 4;
@@ -1399,7 +1400,8 @@ public static class CyberCityBuilder
     static readonly Dictionary<CCEnemySpawn.Role, (string model, float scale, float aggro, float height, float radius)> EnemyKinds =
         new Dictionary<CCEnemySpawn.Role, (string, float, float, float, float)>
         {
-            { CCEnemySpawn.Role.Grunt, ("SAMIDALE/SAMIDALE_lowpoly", 1.25f, 9f, 2.1f, 0.45f) },
+            { CCEnemySpawn.Role.Grunt, ("SHOGUN/SHOGUN_Lowpoly", 1.25f, 11f, 2.1f, 0.5f) },   // the kendo swordsman
+            { CCEnemySpawn.Role.Brute, ("SAMIDALE/SAMIDALE_lowpoly", 1.25f, 9f, 2.1f, 0.45f) },
             { CCEnemySpawn.Role.Ranged, ("DRIZZEL/DRIZZLE_Lowpoly", 1.0f, 24f, 2.2f, 0.45f) },
             { CCEnemySpawn.Role.Elite, ("KASA/KASA_Lowpoly", 1.0f, 12f, 2.3f, 0.6f) },
             { CCEnemySpawn.Role.MiniBoss, ("KURENAI/KURENAI_lowpoly", 1.25f, 14f, 2.7f, 0.6f) },
@@ -1443,7 +1445,8 @@ public static class CyberCityBuilder
     static readonly string[] EnemyAttackClips = { "KatanaCombo", "Yamato1", "Yamato2", "Yamato3" };
     // DRIZZLE fights with a staff: its own takes (enemy_anims.py staff_takes): one sweeping melee hit, and the slam
     // that casts the ground rune (state "Cast", trigger "Cast"); the staff meets the floor 0.70 s into the 1.6 s clip
-    static readonly Dictionary<string, string[]> EnemyAttackOverride = new Dictionary<string, string[]> { { "DRIZZLE", new[] { "StaffSwing" } } };
+    static readonly Dictionary<string, string[]> EnemyAttackOverride = new Dictionary<string, string[]>
+        { { "DRIZZLE", new[] { "StaffSwing" } }, { "SHOGUN", new[] { "KendoStrike" } } };
     static readonly Dictionary<string, (string clip, float impact)> EnemyCast =
         new Dictionary<string, (string, float)> { { "DRIZZLE", ("StaffSlam", 0.70f / 1.6f) } };
     // weapon root bone (kept in the hand by CCStaggerPose; null = unarmed), the edge from base to tip, extra edge past the tip
@@ -1456,16 +1459,22 @@ public static class CyberCityBuilder
             { "SHOGUN", ("Katana", "Katana_Handle", "Katana_Bend.002", 0.35f) },
             { "DRIZZLE", ("Stick", "Stick_Handle", "Stick_Bend.002", 0.3f) },
         };
-    // attack playback speed (slower = longer, readable wind-up), longest chain, stun / knockback multipliers
-    static readonly Dictionary<CCEnemySpawn.Role, (float attackSpeed, int chain, float stun, float knock)> EnemyTuning =
-        new Dictionary<CCEnemySpawn.Role, (float, int, float, float)>
+    // attack playback speed (slower = longer, readable wind-up), longest chain, stun / knockback multipliers,
+    // health (the player has 100) and the health a landed blow takes from the player
+    static readonly Dictionary<CCEnemySpawn.Role, (float attackSpeed, int chain, float stun, float knock, float hp, float dmg)> EnemyTuning =
+        new Dictionary<CCEnemySpawn.Role, (float, int, float, float, float, float)>
         {
-            { CCEnemySpawn.Role.Grunt, (0.85f, 2, 1f, 1f) },
-            { CCEnemySpawn.Role.Ranged, (0.85f, 1, 1f, 1f) },
-            { CCEnemySpawn.Role.Elite, (0.95f, 3, 0.85f, 0.8f) },
-            { CCEnemySpawn.Role.MiniBoss, (0.85f, 3, 0.75f, 0.6f) },
-            { CCEnemySpawn.Role.Boss, (0.75f, 3, 0.65f, 0.4f) },
+            { CCEnemySpawn.Role.Grunt, (1f, 1, 1f, 1f, 100f, 25f) },
+            { CCEnemySpawn.Role.Brute, (0.85f, 2, 1f, 1f, 100f, 15f) },
+            { CCEnemySpawn.Role.Ranged, (0.85f, 1, 1f, 1f, 100f, 10f) },
+            { CCEnemySpawn.Role.Elite, (0.95f, 3, 0.85f, 0.8f, 100f, 15f) },
+            { CCEnemySpawn.Role.MiniBoss, (0.85f, 3, 0.75f, 0.6f, 200f, 20f) },
+            { CCEnemySpawn.Role.Boss, (0.9f, 1, 0.65f, 0.4f, 300f, 30f) },
         };
+    // SHOGUN fights kendo-style (enemy_anims.py kendo_takes): 2D footwork, one overhead strike, a parry stance.
+    // Strike: the cut lands 0.97 s into the 2.0 s clip; parry: blade up 0.2-1.25 s of 1.6 s
+    const string DuelistKey = "SHOGUN";
+    static readonly string[] DuelistWalks = { "KendoIdle", "KendoWalkF", "KendoWalkB", "KendoWalkL", "KendoWalkR" };
     static readonly Dictionary<string, RuntimeAnimatorController> enemyControllers = new Dictionary<string, RuntimeAnimatorController>();
 
     static void SetupEnemyAI(GameObject go, CCEnemySpawn.Role role, string model, float scale)
@@ -1510,6 +1519,18 @@ public static class CyberCityBuilder
             ai.sparkMaterial = Glow("G_Spark", "T_GlowRadial", Color.white * 2.5f, 0f, 0f, 0f);
         }
         if (role == CCEnemySpawn.Role.Elite) ai.cooldown = new Vector2(0.8f, 1.8f);
+        ai.maxHealth = tune.hp;
+        ai.hitDamage = tune.dmg;
+        if (key == DuelistKey)
+        {
+            ai.duelist = true;
+            ai.attackLunge = 0f;                         // its step-in is timed to the cut instead
+            ai.moveSpeed = WalkClipSpeed * size;         // the footwork's own pace: well under the player's
+            ai.circleRadius = 3f * scale;
+            ai.strikeReach = 1.2f * scale;
+            ai.strikeImpactTime = 0.97f / 2f;
+            ai.parryWindow = new Vector2(0.2f / 1.6f, 1.25f / 1.6f);
+        }
         ai.staggerPose = AddStaggerPose(go, w.root);
     }
 
@@ -1549,18 +1570,49 @@ public static class CyberCityBuilder
         string path = $"{EnemyAnimDir}/AC_{key}.controller";
         AssetDatabase.DeleteAsset(path);
         var ctrl = UnityEditor.Animations.AnimatorController.CreateAnimatorControllerAtPath(path);
-        ctrl.AddParameter("Speed", AnimatorControllerParameterType.Float);
+        bool duel = key == DuelistKey;
+        if (!duel) ctrl.AddParameter("Speed", AnimatorControllerParameterType.Float);
         ctrl.AddParameter("Attack", AnimatorControllerParameterType.Trigger);
         ctrl.AddParameter("AttackIndex", AnimatorControllerParameterType.Int);
         var sm = ctrl.layers[0].stateMachine;
         var loco = ctrl.CreateBlendTreeInController("Locomotion", out var tree, 0);
-        tree.blendType = UnityEditor.Animations.BlendTreeType.Simple1D;
-        tree.blendParameter = "Speed";
-        tree.useAutomaticThresholds = false;
-        tree.AddChild(Clip("Idle"), 0f);
-        tree.AddChild(Clip("Walk"), WalkClipSpeed * size);
-        tree.AddChild(Clip("Run"), RunClipSpeed * size);
+        if (duel) // stance footwork in all four directions, by local velocity (like the player's)
+        {
+            ctrl.AddParameter("MoveX", AnimatorControllerParameterType.Float);
+            ctrl.AddParameter("MoveZ", AnimatorControllerParameterType.Float);
+            tree.blendType = UnityEditor.Animations.BlendTreeType.FreeformDirectional2D;
+            tree.blendParameter = "MoveX";
+            tree.blendParameterY = "MoveZ";
+            float s = WalkClipSpeed * size;
+            var at = new[] { Vector2.zero, new Vector2(0f, s), new Vector2(0f, -s), new Vector2(-s, 0f), new Vector2(s, 0f) };
+            for (int i = 0; i < DuelistWalks.Length; i++) tree.AddChild(Clip(DuelistWalks[i]), at[i]);
+        }
+        else
+        {
+            tree.blendType = UnityEditor.Animations.BlendTreeType.Simple1D;
+            tree.blendParameter = "Speed";
+            tree.useAutomaticThresholds = false;
+            tree.AddChild(Clip("Idle"), 0f);
+            tree.AddChild(Clip("Walk"), WalkClipSpeed * size);
+            tree.AddChild(Clip("Run"), RunClipSpeed * size);
+        }
         sm.defaultState = loco;
+        if (duel) // the parry stance (trigger "Parry", tag "Parry"), back to the footwork as it lowers
+        {
+            ctrl.AddParameter("Parry", AnimatorControllerParameterType.Trigger);
+            var parry = sm.AddState("Parry", new Vector3(300f, -240f, 0f));
+            parry.motion = Clip("KendoParry");
+            parry.tag = "Parry";
+            var into = loco.AddTransition(parry);
+            into.hasExitTime = false;
+            into.duration = 0.1f;
+            into.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Parry");
+            var back = parry.AddTransition(loco);
+            back.hasExitTime = true;
+            back.hasFixedDuration = true;
+            back.duration = AttackExitBlend;
+            back.exitTime = Mathf.Clamp01(1f - AttackExitBlend / parry.motion.averageDuration);
+        }
 
         var attackClips = EnemyAttackOverride.TryGetValue(key, out var own) ? own : EnemyAttackClips;
         var states = new UnityEditor.Animations.AnimatorState[attackClips.Length];
@@ -1651,39 +1703,40 @@ public static class CyberCityBuilder
     {
         var enc = Group("Encounters");
         enc.SetParent(g, false);
-        var G = CCEnemySpawn.Role.Grunt;
+        var G = CCEnemySpawn.Role.Grunt;   // SHOGUN swordsman (kendo duelist)
+        var Br = CCEnemySpawn.Role.Brute;  // SAMIDALE
         var Rn = CCEnemySpawn.Role.Ranged;
         var El = CCEnemySpawn.Role.Elite;
+        // every enemy is a match for the player (100 HP, telegraphed heavy blows): fights are 1-3 at a time
 
         Encounter(enc, "E0 Hangar", new Vector3(14f, 1.5f, -18.5f), new Vector3(14f, 3f, 11f),
-            "First fight after the station: 3 grunts among containers, 1 ranged on the red container (reach it by the stairs). The parked car and containers are cover.",
+            "First fight after the station: one swordsman among the containers, 1 ranged on the red container (reach it by the stairs). The parked car and containers are cover.",
             false,
-            Enemy(enc, G, 15f, 0f, -21.3f, 180f), Enemy(enc, G, 10.5f, 0f, -18.5f, 200f), Enemy(enc, G, 12.8f, 0f, -16.9f, 170f),
+            Enemy(enc, G, 12.8f, 0f, -18.5f, 180f),
             Enemy(enc, Rn, 18.8f, 2.4f, -20.5f, 180f));
 
         Encounter(enc, "E1 Torii Plaza", new Vector3(0f, 1.5f, -1f), new Vector3(14f, 3f, 22f),
-            "Tutorial fight. 3 grunts spread out so they arrive one at a time. Breakable cover and the lantern-lit torii lead the eye to the west exit.",
+            "A swordsman and a brute spread out so they arrive one at a time. Breakable cover and the lantern-lit torii lead the eye to the west exit.",
             false,
-            Enemy(enc, G, -3.8f, 0f, 5.5f, 180f), Enemy(enc, G, 2f, 0f, 5f, 200f), Enemy(enc, G, 4.5f, 0f, -1.5f, 230f));
+            Enemy(enc, G, -1f, 0f, 5f, 190f), Enemy(enc, Br, 4.5f, 0f, -1.5f, 230f));
 
         Encounter(enc, "E2 Junction Ambush", new Vector3(-16f, 1.5f, 6f), new Vector3(6f, 3f, 6f),
-            "Small pad over the void: 2 grunts wait on the far side of the first bridge. Tight space, teaches spacing.",
+            "Small pad over the void: a brute waits on the far side of the first bridge. Tight space, teaches spacing.",
             false,
-            Enemy(enc, G, -17.6f, 0f, 7.6f, 90f), Enemy(enc, G, -14.6f, 0f, 4.4f, 90f));
+            Enemy(enc, Br, -16f, 0f, 6f, 90f));
 
         Encounter(enc, "E3 Night Market", new Vector3(-15f, 2.5f, 24f), new Vector3(14f, 5f, 16f),
-            "Mid-boss KURENAI holds the centre with 3 grunts. 2 ranged snipers on the gantry behind crate cover force the player to climb either staircase. Energy cells at the gantry foot are explosive cover for later.",
+            "Mid-boss KURENAI holds the centre with a swordsman. A ranged sniper on the gantry behind crate cover forces the player to climb a staircase. Energy cells at the gantry foot are explosive cover for later.",
             true,
-            Enemy(enc, G, -12f, 0f, 19.5f, 180f), Enemy(enc, G, -18.5f, 0f, 20.6f, 180f), Enemy(enc, G, -13.8f, 0f, 25f, 190f),
+            Enemy(enc, G, -12f, 0f, 19.5f, 180f),
             Enemy(enc, CCEnemySpawn.Role.MiniBoss, -15f, 0f, 26.2f, 180f),
-            Enemy(enc, Rn, -16.6f, 2.4f, 29.7f, 180f), Enemy(enc, Rn, -13.4f, 2.4f, 29.7f, 180f));
+            Enemy(enc, Rn, -15f, 2.4f, 29.7f, 180f));
 
         Encounter(enc, "E4 Pagoda Court", new Vector3(-20f, 3.5f, 53.5f), new Vector3(22f, 4f, 31f),
-            "2 elites flanked by grunts in the court; 2 ranged on the pagoda's stone base cover the steps. Narrow plinth paths around the pagoda lead to the arena bridge.",
+            "An elite and a swordsman in the court; a ranged on the pagoda's stone base covers the steps. Narrow plinth paths around the pagoda lead to the arena bridge.",
             true,
-            Enemy(enc, El, -24f, 2f, 43f, 180f), Enemy(enc, El, -16f, 2f, 44.5f, 180f),
-            Enemy(enc, G, -28f, 2f, 40.5f, 160f), Enemy(enc, G, -11.5f, 2f, 41f, 200f),
-            Enemy(enc, Rn, -27.5f, 3.2f, 49.6f, 180f), Enemy(enc, Rn, -12.5f, 3.2f, 49.6f, 180f));
+            Enemy(enc, El, -24f, 2f, 43f, 180f), Enemy(enc, G, -16f, 2f, 44.5f, 180f),
+            Enemy(enc, Rn, -20f, 3.2f, 49.6f, 180f));
 
         var boss = Encounter(enc, "E5 Moon Arena", new Vector3(-20f, 4f, 90f), new Vector3(32f, 6f, 32f),
             "Boss SHOGUN under the central tower and red moon. Pillars break line of sight; the second phase calls 2 elites from the back pillars.",

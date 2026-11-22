@@ -10,12 +10,17 @@
 # per-frame motion and shifted to the enemy's hand. A scabbard follows GEKKOU's (left hand).
 #   blender -b --factory-startup --python Tools/Characters/enemy_anims.py [-- --only DRIZZEL] [--render <dir>]
 # --only <DIR> processes one rig; --render <dir> writes contact sheets of DRIZZLE's staff takes.
-import bpy, sys, os, math
+import bpy, sys, os, math, re, types
 from mathutils import Matrix, Quaternion, Vector
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
 MODELS = os.path.join(ROOT, "Assets", "Models")
 SRC = os.path.join(MODELS, "GEKKOU", "GEKKOU_lowpoly_shared.fbx")
+SRC_EXTRA = os.path.join(MODELS, "GEKKOU", "GEKKOU_anims_extra.fbx")  # WalkBack / StrafeLeft / StrafeRight legs
+EXTRA_TAKES = ["WalkBack", "StrafeLeft", "StrafeRight"]
+# Run inside a live Blender (the MCP): no factory reset; everything goes into this collection and is cleared per run
+LIVE = not bpy.app.background
+WORK = "EnemyAnimWork"
 # model file, weapon root bone, its handle bone, its tip bone (None: unarmed)
 ENEMIES = [
     ("SAMIDALE/SAMIDALE_lowpoly", "Pipe", "Pipe_Handle", "Pipe_Ribon"),
@@ -26,13 +31,23 @@ ENEMIES = [
 ]
 TAKES = ["Idle", "Walk", "Run", "KatanaCombo", "YamatoComboA"]
 RENDER = sys.argv[sys.argv.index("--render") + 1] if "--render" in sys.argv else None
-ONLY = sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None  # e.g. DRIZZEL: just that rig
+# e.g. DRIZZEL: just that rig (live: set CC_ONLY in the exec globals)
+ONLY = globals().get("CC_ONLY") or (sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None)
 
 
 def import_fbx(path):
-    before = set(bpy.data.objects)
+    before, acts = set(bpy.data.objects), set(bpy.data.actions)
     bpy.ops.import_scene.fbx(filepath=path, automatic_bone_orientation=False)
     new = [o for o in bpy.data.objects if o not in before]
+    for a in bpy.data.actions:
+        if a not in acts:
+            a["cc_work"] = True
+    if LIVE:
+        col = bpy.data.collections[WORK]
+        for o in new:
+            for c in o.users_collection:
+                c.objects.unlink(o)
+            col.objects.link(o)
     return next(o for o in new if o.type == 'ARMATURE'), new
 
 
@@ -70,9 +85,9 @@ SOURCE_ALIAS = {  # GEKKOU's rig renamed its forearms; the enemies keep the mixa
 }
 
 
-def source_pose():
+def source_pose(rig=None):
     """GEKKOU's armature-space pose this frame, also under the enemy rigs' bone names."""
-    P = {pb.name: pb.matrix.copy() for pb in src.pose.bones}
+    P = {pb.name: pb.matrix.copy() for pb in (rig or src).pose.bones}
     for dst, s in SOURCE_ALIAS.items():
         if s in P:
             P[dst] = P[s]
@@ -83,15 +98,42 @@ def piece(obj, first, last):
     return head(obj, first), tail(obj, last) - head(obj, first)
 
 
+def take_of(action):  # "GEKKOU_Rig.001|...|AN_Gekkou_WalkBack.002" -> "...AN_Gekkou_WalkBack"
+    return re.sub(r"\.\d{3}$", "", action.name)
+
+
 def load_source():
-    """Fresh scene with GEKKOU (the source of every take)."""
-    global sc, src, src_actions
-    bpy.ops.wm.read_factory_settings(use_empty=True)
+    """Fresh scene (live: a cleared work collection) with GEKKOU, the source of every take. src_actions holds the
+    shared takes; SOURCES maps every take name to (rig, action), the extra takes on their own armature (their keys are
+    local to its rest pose, so they're read there, not applied to the shared rig)."""
+    global sc, src, src_actions, SOURCES
+    if LIVE:
+        col = bpy.data.collections.get(WORK) or bpy.data.collections.new(WORK)
+        if col.name not in bpy.context.scene.collection.children:
+            bpy.context.scene.collection.children.link(col)
+        for o in list(col.objects):
+            bpy.data.objects.remove(o)
+        for a in list(bpy.data.actions):
+            if a.get("cc_work"):
+                bpy.data.actions.remove(a)
+    else:
+        bpy.ops.wm.read_factory_settings(use_empty=True)
     sc = bpy.context.scene
-    src, _ = import_fbx(SRC)
-    src_actions = {t: next(a for a in bpy.data.actions if a.name.endswith(t)) for t in TAKES}
+    before = set(bpy.data.actions)
+    src, src_objs = import_fbx(SRC)
+    shared = [a for a in bpy.data.actions if a not in before]
+    src_actions = {t: next(a for a in shared if take_of(a).endswith(t)) for t in TAKES}
+    before = set(bpy.data.actions)
+    xsrc, x_objs = import_fbx(SRC_EXTRA)
+    extra = [a for a in bpy.data.actions if a not in before]
+    SOURCES = {t: (src, a) for t, a in src_actions.items()}
+    SOURCES.update({t: (xsrc, next(a for a in extra if take_of(a).endswith(t))) for t in EXTRA_TAKES})
     for a in bpy.data.actions:
-        a.use_fake_user = True
+        if a.get("cc_work"):
+            a.use_fake_user = True
+    if LIVE:
+        for o in src_objs + x_objs:
+            o.hide_set(True)
 
 
 def retarget(tgt, weapon, handle, tip):
@@ -148,11 +190,12 @@ def retarget(tgt, weapon, handle, tip):
 
     def bake(take, source, frames, post=None):
         """One output take: source frame per output frame; post(i, n, P) -> T replaces the plain retarget."""
-        use(src, src_actions[source])
+        rig, act = SOURCES[source]
+        use(rig, act)
         poses = []
         for i, f in enumerate(frames):
             sc.frame_set(f)
-            P = source_pose()
+            P = source_pose(rig)
             T = post(i, len(frames), P) if post else solve(P)
             pose = {}
             for b in bones:
@@ -163,6 +206,7 @@ def retarget(tgt, weapon, handle, tip):
             poses.append(pose)
         dst = bpy.data.actions.new(f"{tgt.name}|AN_Enemy_{take}")
         dst.use_fake_user = True
+        dst["cc_work"] = True
         use(tgt, dst)
         for pb in tgt.pose.bones:
             pb.rotation_mode = 'QUATERNION'
@@ -176,11 +220,13 @@ def retarget(tgt, weapon, handle, tip):
         return dst
 
     def frames_of(take):
-        f0, f1 = (int(round(v)) for v in src_actions[take].frame_range)
+        f0, f1 = (int(round(v)) for v in SOURCES[take][1].frame_range)
         return list(range(f0, f1 + 1))
 
     if weapon == "Stick":
         return staff_takes(tgt, solve, bake, frames_of, W, hips_rest)
+    if tgt.name.startswith("SHOGUN"):
+        return kendo_takes(tgt, solve, bake, frames_of, W, hips_rest)
     return [bake(take, take, frames_of(take)) for take in TAKES]
 
 
@@ -195,40 +241,45 @@ STAFF_SLAM_IMPACT = 0.70
 STAFF_TAKES = ["Idle", "Walk", "Run", "StaffSlam", "StaffSwing"]
 
 
-def staff_takes(tgt, solve, bake, frames_of, W, hips_rest):
+R, F, U = Vector((-1, 0, 0)), Vector((0, -1, 0)), Vector((0, 0, 1))  # character right / forward / up (world)
+RH = ("mixamorig:RightArm", "mixamorig:RightForeArm", "mixamorig:RightHand")
+LH = ("mixamorig:LeftArm", "mixamorig:LeftForeArm", "mixamorig:LeftHand")
+LEGS = [("mixamorig:RightUpLeg", "mixamorig:RightLeg", "mixamorig:RightFoot"),
+        ("mixamorig:LeftUpLeg", "mixamorig:LeftLeg", "mixamorig:LeftFoot")]
+
+
+def loc(v):  # character-space (right, forward, up) metres -> world
+    return R * v[0] + F * v[1] + U * v[2]
+
+
+def set_rot(M, q):
+    return Matrix.LocRotScale(M.translation, q, None)
+
+
+def ease(t, kind):
+    t = min(max(t, 0.0), 1.0)
+    return t * t if kind == "in" else 1 - (1 - t) ** 2 if kind == "out" else t * t * (3 - 2 * t)
+
+
+def track(keys, t):
+    """keys: [(time, state, ease into this key)] -> interpolated state at t (tuples lerp component-wise)."""
+    if t <= keys[0][0]:
+        return keys[0][1]
+    for (t0, a, _), (t1, b, kind) in zip(keys, keys[1:]):
+        if t <= t1:
+            x = ease((t - t0) / (t1 - t0), kind)
+            return {key: tuple(p + (q - p) * x for p, q in zip(a[key], b[key])) if isinstance(a[key], tuple)
+                    else a[key] + (b[key] - a[key]) * x for key in a}
+    return keys[-1][1]
+
+
+def make_poser(tgt, solve, W, hips_rest):
+    """Shared posing tools for the hand-keyed takes: two-bone IK, spine bend, crouch with planted feet."""
     bones = tgt.data.bones
     Wi = W.inverted()
-    R, F, U = Vector((-1, 0, 0)), Vector((0, -1, 0)), Vector((0, 0, 1))  # character right / forward / up (world)
-
-    def loc(v):  # character-space (right, forward, up) metres -> world
-        return R * v[0] + F * v[1] + U * v[2]
 
     def arm_dir(v):
         return (Wi.to_3x3() @ v).normalized()
-
-    staff_rest = bones["Stick"].matrix_local
-    top = head(tgt, "Stick_Handle")
-    axis_rest = (tail(tgt, "Stick_Bend.002") - top).normalized()
-    length = (W @ tail(tgt, "Stick_Bend.002") - W @ top).length
-    # the right hand rests on the staff's top as in the rest pose, pulled down onto it (the rest pose hovers above)
-    off = bones["mixamorig:RightHand"].head_local - top
-    hand_rel = staff_rest.inverted() @ Matrix.Translation(-off * 0.55) @ bones["mixamorig:RightHand"].matrix_local
-    hand_y_rest = bones["mixamorig:RightHand"].matrix_local.to_3x3() @ Vector((0, 1, 0))
-
-    def staff_T(grip_w, axis_w, fingers_w):
-        a = arm_dir(axis_w)
-        q1 = axis_rest.rotation_difference(a)
-        hy, d = q1 @ hand_y_rest, arm_dir(fingers_w)
-
-        def flat(v):
-            v = v - a * v.dot(a)
-            return v.normalized() if v.length > 1e-6 else v
-        u, w = flat(hy), flat(d)
-        q = Quaternion(a, math.atan2(a.dot(u.cross(w)), u.dot(w))) @ q1
-        return Matrix.Translation(Wi @ grip_w) @ q.to_matrix().to_4x4() @ Matrix.Translation(-top) @ staff_rest
-
-    def set_rot(M, q):
-        return Matrix.LocRotScale(M.translation, q, None)
 
     def ik(P, T, chain, target, pole_w, end_rot=None):
         up, lo, end = chain
@@ -248,6 +299,7 @@ def staff_takes(tgt, solve, bake, frames_of, W, hips_rest):
         q_lo = (r_lo2 @ Vector((0, 1, 0))).rotation_difference(H - E) @ r_lo2
         P[up], P[lo] = set_rot(P[up], q_up), set_rot(P[lo], q_lo)
         P[end] = set_rot(P[end], end_rot if end_rot is not None else q_lo @ r_lo.inverted() @ r_end)
+        return (dv.length - d) * 0.01  # m the target stayed out of reach (0 = reached)
 
     children = {}
     for b in bones:
@@ -275,25 +327,55 @@ def staff_takes(tgt, solve, bake, frames_of, W, hips_rest):
             rigid(T, c)
 
     hips_rest_w = W @ hips_rest.translation
-    RH = ("mixamorig:RightArm", "mixamorig:RightForeArm", "mixamorig:RightHand")
-    LH = ("mixamorig:LeftArm", "mixamorig:LeftForeArm", "mixamorig:LeftHand")
-    LEGS = [("mixamorig:RightUpLeg", "mixamorig:RightLeg", "mixamorig:RightFoot"),
-            ("mixamorig:LeftUpLeg", "mixamorig:LeftLeg", "mixamorig:LeftFoot")]
 
-    def pose(P, s, planted=False, left_hang=None):
-        """s: grip (r,f,u), axis (r,f,u), fingers (r,f,u), lean, turn, drop, two (0..1 left hand on the staff)."""
+    def body(P, s, planted):
+        """The clip's body (hips sway / bob) plus the state's lean, turn and crouch (legs IK'd back onto their feet).
+        Returns (T, hip offset for solve, body offset in world)."""
         T0 = solve(P)
-        body = W @ T0["mixamorig:Hips"].translation - hips_rest_w        # the clip's hips sway / bob
-        body = Vector((body.x, body.y, 0 if planted else body.z))
+        off = W @ T0["mixamorig:Hips"].translation - hips_rest_w
+        off = Vector((off.x, off.y, 0 if planted else off.z))
         if s["lean"] or s["turn"]:
             bend(P, s["lean"], s["turn"])
         drop = Wi.to_3x3() @ Vector((0, 0, -s["drop"])) if s["drop"] else None
-        if drop is not None:  # crouch: hips down, feet stay put
+        if drop is not None:
             T = solve(P, drop)
             for chain in LEGS:
                 ik(P, T, chain, T0[chain[2]].translation, F * 1.0 + R * (0.2 if "Right" in chain[0] else -0.2),
                    T0[chain[2]].to_quaternion())
-        T = solve(P, drop)
+        return solve(P, drop), drop, off
+
+    return types.SimpleNamespace(Wi=Wi, arm_dir=arm_dir, ik=ik, bend=bend, rigid=rigid, body=body, bones=bones)
+
+
+def staff_takes(tgt, solve, bake, frames_of, W, hips_rest):
+    bones = tgt.data.bones
+    pz = make_poser(tgt, solve, W, hips_rest)
+    Wi, arm_dir, ik, rigid = pz.Wi, pz.arm_dir, pz.ik, pz.rigid
+
+    staff_rest = bones["Stick"].matrix_local
+    top = head(tgt, "Stick_Handle")
+    axis_rest = (tail(tgt, "Stick_Bend.002") - top).normalized()
+    length = (W @ tail(tgt, "Stick_Bend.002") - W @ top).length
+    # the right hand rests on the staff's top as in the rest pose, pulled down onto it (the rest pose hovers above)
+    off = bones["mixamorig:RightHand"].head_local - top
+    hand_rel = staff_rest.inverted() @ Matrix.Translation(-off * 0.55) @ bones["mixamorig:RightHand"].matrix_local
+    hand_y_rest = bones["mixamorig:RightHand"].matrix_local.to_3x3() @ Vector((0, 1, 0))
+
+    def staff_T(grip_w, axis_w, fingers_w):
+        a = arm_dir(axis_w)
+        q1 = axis_rest.rotation_difference(a)
+        hy, d = q1 @ hand_y_rest, arm_dir(fingers_w)
+
+        def flat(v):
+            v = v - a * v.dot(a)
+            return v.normalized() if v.length > 1e-6 else v
+        u, w = flat(hy), flat(d)
+        q = Quaternion(a, math.atan2(a.dot(u.cross(w)), u.dot(w))) @ q1
+        return Matrix.Translation(Wi @ grip_w) @ q.to_matrix().to_4x4() @ Matrix.Translation(-top) @ staff_rest
+
+    def pose(P, s, planted=False, left_hang=None):
+        """s: grip (r,f,u), axis (r,f,u), fingers (r,f,u), lean, turn, drop, two (0..1 left hand on the staff)."""
+        T, drop, body = pz.body(P, s, planted)
         axis = loc(s["axis"]).normalized()
         grip = loc(s["grip"]) + body
         ST = staff_T(grip, axis, loc(s["fingers"]))
@@ -313,24 +395,6 @@ def staff_takes(tgt, solve, bake, frames_of, W, hips_rest):
         T["Stick"] = ST
         rigid(T, "Stick")
         return T
-
-    def ease(t, kind):
-        t = min(max(t, 0.0), 1.0)
-        return t * t if kind == "in" else 1 - (1 - t) ** 2 if kind == "out" else t * t * (3 - 2 * t)
-
-    def track(keys, t):
-        """keys: [(time, state, ease into this key)] -> interpolated state at t."""
-        if t <= keys[0][0]:
-            return keys[0][1]
-        for (t0, a, _), (t1, b, kind) in zip(keys, keys[1:]):
-            if t <= t1:
-                x = ease((t - t0) / (t1 - t0), kind)
-                out = {}
-                for key in a:
-                    va, vb = a[key], b[key]
-                    out[key] = tuple(p + (q - p) * x for p, q in zip(va, vb)) if isinstance(va, tuple) else va + (vb - va) * x
-                return out
-        return keys[-1][1]
 
     def S(grip, axis, fingers=(0, 1, 0), lean=0.0, turn=0.0, drop=0.0, two=0.0):
         return dict(grip=grip, axis=axis, fingers=fingers, lean=lean, turn=turn, drop=drop, two=two)
@@ -364,6 +428,111 @@ def staff_takes(tgt, solve, bake, frames_of, W, hips_rest):
         made.append(bake(name, "Idle", frames,
                          lambda i, n_, P, keys=keys: pose(P, track(keys, i / fps), planted=True,
                                                           left_hang=HANG if track(keys, i / fps)["two"] < 0.01 else None)))
+    return made
+
+
+# ---- SHOGUN: kendo. Both hands on the hilt (right just above the guard, left near the pommel); GEKKOU's legs give the
+# footwork (Idle / Walk / WalkBack / StrafeLeft / StrafeRight: all four directions) and the sword is keyed in character
+# space: guard point, blade direction (guard -> tip), lean / turn / crouch. The arms reach the hilt by two-bone IK with
+# the elbows hanging down; each hand turns its fingers across the hilt. The scabbard rides at the left hip.
+# Poses are sized for SHOGUN's own body (shoulders 1.12 m, arms ~0.46 m) so no arm is stretched straight.
+#   KendoIdle, KendoWalkF/B/L/R  chudan: guard at the belly, blade raised steeply toward the opponent
+#   KendoStrike (2.0 s)          slow raise overhead (jodan), a held beat, the cut down at KENDO_STRIKE_IMPACT s
+#   KendoParry (1.6 s)           blade swept up across the face (uke) by KENDO_PARRY[0] s, held until KENDO_PARRY[1]
+KENDO_STRIKE_IMPACT = 0.97
+KENDO_PARRY = (0.2, 1.25)
+KENDO_STRIKE_LEN, KENDO_PARRY_LEN = 2.0, 1.6
+RIGHT_GRIP, LEFT_GRIP = 0.07, 0.25  # m from the guard back along the hilt
+
+
+def kendo_takes(tgt, solve, bake, frames_of, W, hips_rest):
+    bones = tgt.data.bones
+    pz = make_poser(tgt, solve, W, hips_rest)
+    Wi, arm_dir, ik, rigid = pz.Wi, pz.arm_dir, pz.ik, pz.rigid
+    cm = 1.0 / W.to_scale()[0]  # armature units per metre
+    sword_rest = bones["Katana"].matrix_local
+    guard_rest = head(tgt, "Katana_Bend")                       # the tsuba: widest point of the mesh
+    blade_rest = (tail(tgt, "Katana_Bend.002") - guard_rest).normalized()
+    edge_rest = arm_dir(Vector((1, 0, 0)))                     # the blade's wide side lies along world x at rest
+
+    def flat(v, a):
+        v = v - a * v.dot(a)
+        return v.normalized() if v.length > 1e-6 else v
+
+    def sword_T(guard_w, blade_w):
+        a = arm_dir(blade_w)
+        q1 = blade_rest.rotation_difference(a)
+        u, w = flat(q1 @ edge_rest, a), flat(arm_dir(blade_w.cross(R)), a)  # edge leads the cut (down when level)
+        q = Quaternion(a, math.atan2(a.dot(u.cross(w)), u.dot(w))) @ q1
+        return Matrix.Translation(Wi @ guard_w) @ q.to_matrix().to_4x4() @ Matrix.Translation(-guard_rest) @ sword_rest
+
+    # scabbard: mouth at the left hip, pointing back and down; placed once in the rest pose, then carried by the hips
+    scab_rest = bones["Scabbard"].matrix_local
+    mouth_rest = head(tgt, "Scabbard")
+    s_axis = (tail(tgt, "Scabbard.002") - mouth_rest).normalized()
+    mouth_w = W @ hips_rest.translation + loc((-0.17, 0.08, 0.02))
+    qs = s_axis.rotation_difference(arm_dir(loc((-0.25, -0.75, -0.6))))
+    SCAB = Matrix.Translation(Wi @ mouth_w) @ qs.to_matrix().to_4x4() @ Matrix.Translation(-mouth_rest) @ scab_rest
+
+    stat = {}
+
+    def pose(P, s, planted=False):
+        """s: guard (r,f,u) m, blade (r,f,u) direction, lean / turn degrees, drop m."""
+        T, drop, body = pz.body(P, s, planted)
+        blade = loc(s["blade"]).normalized()
+        guard = loc(s["guard"]) + body
+        a = arm_dir(blade)
+        for chain, along, pole in ((RH, RIGHT_GRIP, R * 0.35 - U * 0.9 - F * 0.1),
+                                   (LH, LEFT_GRIP, -R * 0.35 - U * 0.9 - F * 0.1)):
+            g = Wi @ (guard - blade * along)
+            n = flat(T[chain[0]].translation - g, a)             # from the hilt toward this shoulder
+            stat["reach"] = max(stat.get("reach", 0.0), ik(P, T, chain, g + n * 0.045 * cm, pole))
+            T = solve(P, drop)
+            r = T[chain[2]].to_quaternion()
+            P[chain[2]] = set_rot(P[chain[2]], (r @ Vector((0, 1, 0))).rotation_difference(-n) @ r)  # fingers across the hilt
+            T = solve(P, drop)
+            S_, E_, H_ = (T[b].translation for b in chain)
+            elbow = math.degrees((E_ - S_).angle(H_ - E_))
+            wrist = math.degrees((H_ - E_).angle(T[chain[2]].to_quaternion() @ Vector((0, 1, 0))))
+            stat["elbow"] = (min(stat.get("elbow", (999, 0))[0], elbow), max(stat.get("elbow", (999, 0))[1], elbow))
+            stat["wrist"] = max(stat.get("wrist", 0.0), wrist)
+        T["Katana"] = sword_T(guard, blade)
+        rigid(T, "Katana")
+        T["Scabbard"] = T["mixamorig:Hips"] @ hips_rest.inverted() @ SCAB
+        rigid(T, "Scabbard")
+        return T
+
+    def K(guard, blade, lean=0.0, turn=0.0, drop=0.0):
+        return dict(guard=guard, blade=blade, lean=lean, turn=turn, drop=drop)
+
+    chudan = K((0.0, 0.36, 1.0), (0.0, 0.6, 0.8))
+    jodan = K((0.0, 0.05, 1.5), (0.0, -0.55, 0.83), lean=-4)
+    jodan_hold = K((0.0, 0.02, 1.53), (0.0, -0.62, 0.78), lean=-6)
+    cut = K((0.0, 0.48, 1.08), (0.0, 0.92, 0.38), lean=12, drop=0.1)
+    follow = K((0.0, 0.42, 0.9), (0.0, 0.85, -0.5), lean=16, drop=0.12)
+    uke = K((0.0, 0.3, 1.3), (-0.8, 0.2, 0.56), lean=-3, drop=0.04)
+    strike = [(0.0, chudan, "smooth"), (0.6, jodan, "smooth"), (0.85, jodan_hold, "smooth"),
+              (KENDO_STRIKE_IMPACT, cut, "in"), (1.12, follow, "out"), (1.45, follow, "smooth"),
+              (KENDO_STRIKE_LEN, chudan, "smooth")]
+    parry = [(0.0, chudan, "smooth"), (KENDO_PARRY[0], uke, "out"), (KENDO_PARRY[1], uke, "smooth"),
+             (KENDO_PARRY_LEN, chudan, "smooth")]
+
+    def baked(name, *args):
+        stat.clear()
+        act = bake(name, *args)
+        print(f"  joints {name}: out of reach {stat.get('reach', 0):.3f} m, elbow bend {stat['elbow'][0]:.0f}-{stat['elbow'][1]:.0f} deg,"
+              f" wrist bend max {stat['wrist']:.0f} deg")
+        return act
+
+    fps = sc.render.fps
+    idle_frames = frames_of("Idle")
+    made = [baked("KendoIdle", "Idle", idle_frames, lambda i, n, P: pose(P, chudan, planted=True))]
+    for name, source in (("KendoWalkF", "Walk"), ("KendoWalkB", "WalkBack"),
+                         ("KendoWalkL", "StrafeLeft"), ("KendoWalkR", "StrafeRight")):
+        made.append(baked(name, source, frames_of(source), lambda i, n, P: pose(P, chudan)))
+    for name, keys in (("KendoStrike", strike), ("KendoParry", parry)):
+        frames = [idle_frames[i % len(idle_frames)] for i in range(int(round(keys[-1][0] * fps)) + 1)]
+        made.append(baked(name, "Idle", frames, lambda i, n, P, keys=keys: pose(P, track(keys, i / fps), planted=True)))
     return made
 
 
@@ -442,8 +611,8 @@ if True:
                 contact_sheet(tgt, made, [("StaffSwing", 0.3),
                                           ("StaffSwing", 0.5), ("StaffSwing", 0.62)],
                               os.path.join(RENDER, "drizzle_swing.png"))
-        for a in list(bpy.data.actions):  # only this rig's takes go into its file
-            if a not in made:
+        for a in list(bpy.data.actions):  # only this rig's takes go into its file (live: only our own work actions)
+            if a not in made and (not LIVE or a.get("cc_work")):
                 bpy.data.actions.remove(a)
         bpy.data.objects.remove(src)
         use(tgt, made[0])

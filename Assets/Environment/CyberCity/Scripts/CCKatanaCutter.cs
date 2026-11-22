@@ -11,8 +11,9 @@ using UnityEngine.InputSystem;
 //   1. clash: the swinging katana meets an attacking enemy's weapon, or cuts into an enemy whose blow is mid-swing
 //      (the two strikes meet) -> sparks burst, long hitstop, both are knocked back and stunned (the enemy longer);
 //      the rest of the swing cuts nothing. An enemy caught in its wind-up or recovery is cut as usual.
-//   2. cuts (above)
-//   3. enemy hits: a fast-moving enemy weapon touching the player's capsule costs hitDamage health and knocks the
+//      A duelist holding its parry stance turns a frontal blow aside instead: the player is staggered (parriedStun).
+//   2. cuts: an enemy blow takes cutDamage from its health and makes it flinch; the blow that empties it cuts it apart
+//   3. enemy hits: a fast-moving enemy weapon touching the player's capsule costs that enemy's hitDamage and knocks the
 //      player back (not while rolling). Guarding and facing the attacker deflects it instead: no damage, a short
 //      stun for the player and a long one for the enemy, with the clash's sparks.
 [DefaultExecutionOrder(1100)]
@@ -51,13 +52,18 @@ public class CCKatanaCutter : MonoBehaviour
     [Tooltip("Knockback speed (m/s) and stun (s): enemy. The enemy is always stunned longer than the player.")]
     public float enemyKnockback = 6.5f, enemyStun = 1.1f;
 
+    [Header("Wounds")]
+    [Tooltip("Health a katana blow takes from an enemy (x finisherScale for the finishers); the last blow cuts it apart.")]
+    public float cutDamage = 25f;
+    [Tooltip("Knockback (m/s) and stun (s) for the player when a duelist parries the blow.")]
+    public float parriedKnockback = 3f, parriedStun = 0.9f;
+
     [Header("Block (deflecting a hit from the front)")]
     public float deflectKnockback = 2f;
     public float deflectPlayerStun = 0.2f;
     public float deflectEnemyStun = 1.5f;
 
     [Header("Getting hit")]
-    public float hitDamage = 10f;
     public float hitKnockback = 4f;
     public float hitStun = 0.45f;
     public float hitShake = 1.8f;
@@ -78,6 +84,8 @@ public class CCKatanaCutter : MonoBehaviour
     float frameWeight;
     Vector3 frameDir;
     CCEnemyAI meeting; // an enemy mid-blow that the sweep ran into this frame
+    CCEnemyAI parried; // an enemy holding its parry stance that the sweep ran into this frame
+    float damage;      // this swing's blow
 
     void Start()
     {
@@ -122,7 +130,8 @@ public class CCKatanaCutter : MonoBehaviour
                 else
                 {
                     normal.Normalize();
-                    meeting = null;
+                    meeting = parried = null;
+                    damage = cutDamage * (state.shortNameHash == FinisherA || state.shortNameHash == FinisherB ? finisherScale : 1f);
                     Sweep(b, t, b, normal, tipVel);                                // the blade now
                     Sweep(prevTip, t, b, normal, tipVel);                          // the arc the tip swept
                     Sweep((prevBase + prevTip) * 0.5f, (b + t) * 0.5f, b, normal, tipVel);
@@ -130,6 +139,12 @@ public class CCKatanaCutter : MonoBehaviour
                     {
                         CCCombat.SegmentDistance(b, t, meeting.BladeBase, meeting.BladeTip, out var pa, out var pb);
                         Clash(meeting, (pa + pb) * 0.5f, tipVel.normalized);
+                        clashedThisSwing = true;
+                    }
+                    else if (parried != null)
+                    {
+                        CCCombat.SegmentDistance(b, t, parried.BladeBase, parried.BladeTip, out var pa, out var pb);
+                        Parried(parried, (pa + pb) * 0.5f, tipVel.normalized);
                         clashedThisSwing = true;
                     }
                 }
@@ -158,7 +173,18 @@ public class CCKatanaCutter : MonoBehaviour
             var ai = enemy ? s.GetComponent<CCEnemyAI>() : null;
             // cutting into an enemy whose own blow is coming in: the two strikes meet instead (resolved after the sweep)
             if (ai != null && ai.HasWeapon && ai.Swinging) { if (meeting == null) meeting = ai; continue; }
+            // into a held parry stance from the front: turned aside (resolved after the sweep)
+            if (ai != null && ai.Parrying && Vector3.Dot(ai.transform.forward, CCCombat.Flat(transform.position - ai.transform.position).normalized) > 0.2f)
+            {
+                if (parried == null) parried = ai;
+                continue;
+            }
             cutThisSwing.Add(s);
+            if (ai != null && ai.TakeHit(damage, CCCombat.Flat(tipVel).normalized * 1.5f))
+            {
+                frameWeight = 2f; frameDir = tipVel.normalized; // a wound, not yet the cut
+                continue;
+            }
             if (!s.Slice(onPlane, normal, tipVel.normalized * cutPush)) continue;
             if (ai != null) ai.enabled = false; // cut down: out of the fight this very frame
             float w = enemy ? 2f : 1f;
@@ -209,6 +235,19 @@ public class CCKatanaCutter : MonoBehaviour
         Rumble(1f, 1f, clashHitStop + 0.15f);
     }
 
+    // the blow met a duelist's parry stance: sparks, the player is thrown off balance (long), the duelist answers
+    void Parried(CCEnemyAI e, Vector3 point, Vector3 swingDir)
+    {
+        Vector3 away = CCCombat.Flat(e.transform.position - transform.position);
+        away = away.sqrMagnitude > 1e-4f ? away.normalized : transform.forward;
+        if (player != null) player.Stagger(-away * parriedKnockback, parriedStun);
+        e.OnParried();
+        CCClashFX.Spawn(point, clashMaterial, swingDir);
+        Freeze(clashHitStop);
+        if (cam != null) cam.Impact(swingDir, clashShake);
+        Rumble(1f, 0.6f, clashHitStop + 0.1f);
+    }
+
     // enemy weapons that are swinging fast and touch the player's body
     void EnemyHits()
     {
@@ -230,7 +269,7 @@ public class CCKatanaCutter : MonoBehaviour
                 return;
             }
             e.SpendSwing();
-            if (health != null) health.Damage(hitDamage, push * hitKnockback, hitStun);
+            if (health != null) health.Damage(e.hitDamage, push * hitKnockback, hitStun);
             else player.Stagger(push * hitKnockback, hitStun);
             Freeze(0.07f);
             if (cam != null) cam.Impact(e.SwingDir, hitShake);

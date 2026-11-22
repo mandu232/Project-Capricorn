@@ -4,7 +4,7 @@ using UnityEngine;
 // For now the enemy only blocks movement (capsule); the AI system will read role, aggro radius and wave.
 public class CCEnemySpawn : MonoBehaviour
 {
-    public enum Role { Grunt, Ranged, Elite, MiniBoss, Boss }
+    public enum Role { Grunt, Ranged, Elite, MiniBoss, Boss, Brute } // appended: scenes store the index
 
     public Role role = Role.Grunt;
     [Tooltip("Distance at which this enemy notices the player.")]
@@ -20,6 +20,7 @@ public class CCEnemySpawn : MonoBehaviour
         Role.Ranged => new Color(1f, 0.75f, 0.2f),
         Role.Elite => new Color(1f, 0.1f, 0.6f),
         Role.MiniBoss => new Color(0.75f, 0.2f, 1f),
+        Role.Brute => new Color(1f, 0.5f, 0.35f),
         _ => new Color(1f, 0f, 0f),
     };
 

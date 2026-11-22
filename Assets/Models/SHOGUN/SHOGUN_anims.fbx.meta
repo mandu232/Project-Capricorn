@@ -32,9 +32,9 @@ ModelImporter:
     extraUserProperties: []
     clipAnimations:
     - serializedVersion: 16
-      name: Idle
-      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_Idle
-      internalID: 113655379267868723
+      name: KendoIdle
+      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_KendoIdle
+      internalID: -3122252104724984869
       firstFrame: 0
       lastFrame: 90
       wrapMode: 0
@@ -61,40 +61,11 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Guard
-      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_KatanaCombo
-      internalID: 2689234853132066962
-      firstFrame: 9
-      lastFrame: 10
-      wrapMode: 0
-      orientationOffsetY: 0
-      level: 0
-      cycleOffset: 0
-      loop: 0
-      hasAdditiveReferencePose: 0
-      loopTime: 1
-      loopBlend: 0
-      loopBlendOrientation: 0
-      loopBlendPositionY: 0
-      loopBlendPositionXZ: 0
-      keepOriginalOrientation: 0
-      keepOriginalPositionY: 0
-      keepOriginalPositionXZ: 0
-      heightFromFeet: 0
-      mirror: 0
-      bodyMask: 01000000010000000100000001000000010000000100000001000000010000000100000001000000010000000100000001000000u
-      curves: []
-      events: []
-      transformMask: []
-      maskType: 3
-      maskSource: {instanceID: 0}
-      additiveReferencePoseFrame: 0
-    - serializedVersion: 16
-      name: KatanaCombo
-      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_KatanaCombo
-      internalID: 1425062102087511398
+      name: KendoParry
+      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_KendoParry
+      internalID: -6086209262174099414
       firstFrame: 0
-      lastFrame: 38
+      lastFrame: 48
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
@@ -119,18 +90,18 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Run
-      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_Run
-      internalID: 5734847800232390731
+      name: KendoStrike
+      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_KendoStrike
+      internalID: -8067827288868948058
       firstFrame: 0
-      lastFrame: 16
+      lastFrame: 60
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
       cycleOffset: 0
       loop: 0
       hasAdditiveReferencePose: 0
-      loopTime: 1
+      loopTime: 0
       loopBlend: 0
       loopBlendOrientation: 0
       loopBlendPositionY: 0
@@ -148,9 +119,9 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Walk
-      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_Walk
-      internalID: -8860009232350383128
+      name: KendoWalkB
+      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_KendoWalkB
+      internalID: -873606630275087989
       firstFrame: 0
       lastFrame: 32
       wrapMode: 0
@@ -177,9 +148,9 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Yamato1
-      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_YamatoComboA
-      internalID: -7156523116786145026
+      name: KendoWalkF
+      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_KendoWalkF
+      internalID: -5271422899478877554
       firstFrame: 0
       lastFrame: 32
       wrapMode: 0
@@ -188,13 +159,13 @@ ModelImporter:
       cycleOffset: 0
       loop: 0
       hasAdditiveReferencePose: 0
-      loopTime: 0
+      loopTime: 1
       loopBlend: 0
       loopBlendOrientation: 0
       loopBlendPositionY: 0
       loopBlendPositionXZ: 0
       keepOriginalOrientation: 0
-      keepOriginalPositionY: 0
+      keepOriginalPositionY: 1
       keepOriginalPositionXZ: 0
       heightFromFeet: 0
       mirror: 0
@@ -206,24 +177,24 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Yamato2
-      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_YamatoComboA
-      internalID: -3933463521521485058
-      firstFrame: 32
-      lastFrame: 54
+      name: KendoWalkL
+      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_KendoWalkL
+      internalID: 1120473290977563525
+      firstFrame: 0
+      lastFrame: 32
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
       cycleOffset: 0
       loop: 0
       hasAdditiveReferencePose: 0
-      loopTime: 0
+      loopTime: 1
       loopBlend: 0
       loopBlendOrientation: 0
       loopBlendPositionY: 0
       loopBlendPositionXZ: 0
       keepOriginalOrientation: 0
-      keepOriginalPositionY: 0
+      keepOriginalPositionY: 1
       keepOriginalPositionXZ: 0
       heightFromFeet: 0
       mirror: 0
@@ -235,24 +206,24 @@ ModelImporter:
       maskSource: {instanceID: 0}
       additiveReferencePoseFrame: 0
     - serializedVersion: 16
-      name: Yamato3
-      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_YamatoComboA
-      internalID: 7650988012777100216
-      firstFrame: 54
-      lastFrame: 74
+      name: KendoWalkR
+      takeName: SHOGUN_Rig|SHOGUN_Rig|AN_Enemy_KendoWalkR
+      internalID: 5907073601185646466
+      firstFrame: 0
+      lastFrame: 32
       wrapMode: 0
       orientationOffsetY: 0
       level: 0
       cycleOffset: 0
       loop: 0
       hasAdditiveReferencePose: 0
-      loopTime: 0
+      loopTime: 1
       loopBlend: 0
       loopBlendOrientation: 0
       loopBlendPositionY: 0
       loopBlendPositionXZ: 0
       keepOriginalOrientation: 0
-      keepOriginalPositionY: 0
+      keepOriginalPositionY: 1
       keepOriginalPositionXZ: 0
       heightFromFeet: 0
       mirror: 0

@@ -57,6 +57,7 @@ public class CCPlayerController : MonoBehaviour
     CCStaggerPose staggerPose;
 
     public bool Staggered => staggerTimer > 0f;
+    public bool IsAttacking => Attacking();
     // right mouse / left shoulder held while standing free: the guard pose; hits from the front are deflected (CCKatanaCutter)
     public bool Guarding { get; private set; }
     public bool Rolling => rollTimer > 0f;

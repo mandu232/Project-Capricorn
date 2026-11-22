@@ -10,11 +10,17 @@ using UnityEngine;
 // Ranged enemies hold their perch. With canCast they strike the ground with their stick (combo hit 0, whose blow
 // reaches the floor at castImpactTime) and a CCRuneBlast sigil opens under the player, erupting runeDelay seconds
 // later; a player who comes close is swung at as usual.
+// Duelists (SHOGUN, kendo) don't rush in: they close to circleRadius and circle the player, sidestepping and keeping
+// the distance, until they take an attack slot; then the overhead strike (a slow raise, a held beat, the cut) with a
+// step-in timed just before the blow. When the player comes close or swings, they may take the parry stance instead
+// (a clear raise of the blade across the face); a player blow that lands on it while it is held is parried, and the
+// duelist answers with an immediate strike.
+// Every enemy has health: the katana's blows take cutDamage, a flinch, and only the last one cuts it apart.
 [DefaultExecutionOrder(1050)]
 [RequireComponent(typeof(CharacterController))]
 public class CCEnemyAI : MonoBehaviour
 {
-    public enum State { Idle, Chase, Attack, Recover, Stagger, Cast }
+    public enum State { Idle, Chase, Attack, Recover, Stagger, Cast, Circle, Parry }
 
     public Animator animator;
     public CCStaggerPose staggerPose;
@@ -58,8 +64,28 @@ public class CCEnemyAI : MonoBehaviour
     public float runeStun = 1f;
     public Material runeMaterial, pillarMaterial, sparkMaterial;
     public LayerMask groundMask = ~(1 << 2);
+    [Header("Health")]
+    public float maxHealth = 100f;
+    [Tooltip("Health a landed blow of this enemy takes from the player.")]
+    public float hitDamage = 10f;
+    [Header("Duelist (kendo)")]
+    public bool duelist;
+    public float circleRadius = 3.4f;
+    [Tooltip("Seconds of circling before a strike (random in range).")]
+    public Vector2 circleTime = new Vector2(1.6f, 3.4f);
+    [Tooltip("Normalized time of the strike clip at which the cut comes down; the step-in starts just before.")]
+    public float strikeImpactTime = 0.485f;
+    [Tooltip("The step-in stops this far (m) from the player.")]
+    public float strikeReach = 1.3f;
+    [Tooltip("Normalized span of the parry clip during which the blade is up and blows are parried.")]
+    public Vector2 parryWindow = new Vector2(0.125f, 0.78f);
+    [Range(0f, 1f)] public float parryChance = 0.5f;
+    public Vector2 parryCooldown = new Vector2(3f, 5f);
 
     public State Current { get; private set; }
+    public float Health { get; private set; }
+    // the parry stance is up: a blow from the front is parried instead of landing
+    public bool Parrying { get; private set; }
     // weapon this frame (world): base, tip, the tip last frame
     public Vector3 BladeBase { get; private set; }
     public Vector3 BladeTip { get; private set; }
@@ -75,15 +101,19 @@ public class CCEnemyAI : MonoBehaviour
     static readonly int AttackId = Animator.StringToHash("Attack");
     static readonly int AttackIndexId = Animator.StringToHash("AttackIndex");
     static readonly int CastId = Animator.StringToHash("Cast");
-    bool hasCastState;
+    static readonly int ParryId = Animator.StringToHash("Parry");
+    static readonly int MoveXId = Animator.StringToHash("MoveX");
+    static readonly int MoveZId = Animator.StringToHash("MoveZ");
+    bool hasCastState, hasSpeed, hasMoveXZ;
 
     static CCPlayerController player;
     CharacterController controller;
     CCEnemySpawn spawn;
     Vector3 velocity;
-    float verticalVelocity, timer, tipSpeed, attackClock;
+    float verticalVelocity, timer, tipSpeed, attackClock, parryCd;
     int chainLeft, nextIndex, attackState, swing, queuedFrom;
-    bool attacking, swingSpent, queued, primed, castFired;
+    bool attacking, swingSpent, queued, primed, castFired, lunged, counter, sawPlayerSwing;
+    float strafeSign = 1f;
     Vector3 prevRoot;
 
     void Awake()
@@ -92,10 +122,27 @@ public class CCEnemyAI : MonoBehaviour
         spawn = GetComponent<CCEnemySpawn>();
         if (animator == null) animator = GetComponentInChildren<Animator>();
         if (staggerPose == null) staggerPose = GetComponentInChildren<CCStaggerPose>();
+        Health = maxHealth;
         if (animator != null)
             foreach (var p in animator.parameters)
+            {
                 if (p.nameHash == CastId && p.type == AnimatorControllerParameterType.Trigger) hasCastState = true;
+                if (p.nameHash == SpeedId) hasSpeed = true;
+                if (p.nameHash == MoveXId) hasMoveXZ = true;
+            }
     }
+
+    // a blow from the player's katana; false when it is the killing one (the caller cuts the enemy apart)
+    public bool TakeHit(float damage, Vector3 push)
+    {
+        Health -= damage;
+        if (Health <= 0f) { Health = 0f; return false; }
+        if (Current != State.Attack) Stagger(push, 0.3f); // a flinch; its own strike carries through
+        return true;
+    }
+
+    // the player's blow was parried: answer with a strike as soon as the stance drops
+    public void OnParried() => counter = true;
 
     void OnEnable() => CCCombat.Enemies.Add(this);
 
@@ -132,6 +179,13 @@ public class CCEnemyAI : MonoBehaviour
 
             case State.Chase:
                 Face(dir, 1f);
+                if (duelist)
+                {
+                    if (dist <= circleRadius + 0.3f) EnterCircle();
+                    else wish = dir * moveSpeed;
+                    if (dist > Aggro * 1.6f) Current = State.Idle;
+                    break;
+                }
                 if (canCast && timer <= 0f && dist > attackRange + 1f && dist < castRange) { StartCast(); break; }
                 bool slot = dist < attackRange + 1.5f && timer <= 0f && CCCombat.TakeSlot(this);
                 if (slot && dist <= attackRange) { StartAttack(); break; }
@@ -151,7 +205,13 @@ public class CCEnemyAI : MonoBehaviour
                 }
                 attackState = hit;
                 if (queued && animator.GetCurrentAnimatorStateInfo(0).fullPathHash != queuedFrom) queued = false;
-                if (attacking && st.normalizedTime < 0.3f) Face(dir, 0.6f); // track the player during the wind-up only
+                // track the player during the wind-up only
+                if (attacking && st.normalizedTime < (duelist ? strikeImpactTime * 0.85f : 0.3f)) Face(dir, 0.6f);
+                if (duelist && attacking && !lunged && st.normalizedTime >= strikeImpactTime - 0.06f)
+                {
+                    lunged = true; // the step-in, just before the cut, covering the gap to strikeReach
+                    velocity = dir * Mathf.Sqrt(2f * DuelLungeDecel * Mathf.Max(0f, dist - strikeReach));
+                }
                 // queue the next hit of the chain once this one is under way
                 if (attacking && !queued && chainLeft > 0 && nextIndex < comboHits && st.normalizedTime > 0.4f)
                 {
@@ -177,6 +237,45 @@ public class CCEnemyAI : MonoBehaviour
                 if (!attacking && attackClock > 0.25f) { Current = State.Recover; timer = Random.Range(castCooldown.x, castCooldown.y); }
                 break;
 
+            case State.Circle: // keep the distance, sidestep around the player, wait for an opening
+            {
+                Face(dir, 1f);
+                timer -= dt;
+                float err = dist - circleRadius;
+                wish = Vector3.Cross(Vector3.up, dir) * (strafeSign * moveSpeed * 0.85f) + dir * (Mathf.Clamp(err, -1f, 1f) * moveSpeed);
+                wish = Vector3.ClampMagnitude(wish, moveSpeed);
+                if (Random.value < dt * 0.35f) strafeSign = -strafeSign;
+                bool swingNow = player.IsAttacking;
+                if (parryCd <= 0f && ((swingNow && !sawPlayerSwing && dist < circleRadius && Random.value < parryChance)
+                                      || (!swingNow && dist < 2.2f)))
+                    StartParry(); // a blow coming, or the player pressing in: blade up
+                else if (counter || (timer <= 0f && CCCombat.TakeSlot(this)))
+                    StartStrike();
+                else if (dist > circleRadius + 2.5f) Current = State.Chase;
+                sawPlayerSwing = swingNow;
+                break;
+            }
+
+            case State.Parry:
+            {
+                attackClock += dt;
+                Face(dir, 0.8f);
+                var ps = animator.IsInTransition(0) ? animator.GetNextAnimatorStateInfo(0) : animator.GetCurrentAnimatorStateInfo(0);
+                bool up = ps.IsTag("Parry");
+                Parrying = up && ps.normalizedTime >= parryWindow.x && ps.normalizedTime <= parryWindow.y;
+                // the stance holds for as long as the player keeps swinging (their cut may come late in the clip)
+                animator.speed = Parrying && player.IsAttacking && dist < circleRadius ? 0f : 1f;
+                if (!up && attackClock > 0.3f)
+                {
+                    animator.speed = 1f;
+                    Parrying = false;
+                    parryCd = Random.Range(parryCooldown.x, parryCooldown.y);
+                    if (counter) StartStrike();
+                    else EnterCircle();
+                }
+                break;
+            }
+
             case State.Recover:
                 Face(dir, 0.7f);
                 timer -= dt;
@@ -190,15 +289,46 @@ public class CCEnemyAI : MonoBehaviour
                 break;
         }
         if (Current == State.Chase && timer > 0f) timer -= dt;
-        if (Current == State.Chase || Current == State.Recover || Current == State.Idle)
+        if (parryCd > 0f) parryCd -= dt;
+        if (Current == State.Chase || Current == State.Recover || Current == State.Idle || Current == State.Circle)
             velocity = Vector3.MoveTowards(velocity, wish, acceleration * dt);
-        else if (Current == State.Attack || Current == State.Cast)
-            velocity = Vector3.MoveTowards(velocity, Vector3.zero, 10f * dt);
+        else if (Current == State.Attack || Current == State.Cast || Current == State.Parry)
+            velocity = Vector3.MoveTowards(velocity, Vector3.zero, (duelist && Current == State.Attack ? DuelLungeDecel : 10f) * dt);
 
         if (controller.isGrounded && verticalVelocity < 0f) verticalVelocity = -2f;
         verticalVelocity += gravity * dt;
         controller.Move((velocity + Vector3.up * verticalVelocity) * dt);
-        animator.SetFloat(SpeedId, Vector3.Dot(velocity, transform.forward), 0.1f, dt);
+        if (hasSpeed) animator.SetFloat(SpeedId, Vector3.Dot(velocity, transform.forward), 0.1f, dt);
+        if (hasMoveXZ)
+        {
+            Vector3 local = transform.InverseTransformDirection(velocity);
+            animator.SetFloat(MoveXId, local.x, 0.12f, dt);
+            animator.SetFloat(MoveZId, local.z, 0.12f, dt);
+        }
+    }
+
+    const float DuelLungeDecel = 30f; // m/s^2: the step-in is quick and stops short
+
+    void EnterCircle()
+    {
+        Current = State.Circle;
+        timer = Random.Range(circleTime.x, circleTime.y);
+        strafeSign = Random.value < 0.5f ? -1f : 1f;
+    }
+
+    void StartStrike()
+    {
+        counter = false;
+        lunged = false;
+        StartAttack();
+    }
+
+    void StartParry()
+    {
+        Current = State.Parry;
+        Parrying = false;
+        attackClock = 0f;
+        animator.SetTrigger(ParryId);
     }
 
     void Face(Vector3 dir, float rate)
@@ -250,6 +380,9 @@ public class CCEnemyAI : MonoBehaviour
         CCCombat.ReleaseSlot(this);
         swingSpent = true;
         queued = false;
+        Parrying = false;
+        animator.speed = 1f; // a held parry stance may have paused it
+        animator.ResetTrigger(ParryId);
         Current = State.Stagger;
         timer = seconds;
         velocity = push * knockbackScale;
