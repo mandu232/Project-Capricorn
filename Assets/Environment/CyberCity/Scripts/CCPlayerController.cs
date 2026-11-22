@@ -10,6 +10,7 @@ using UnityEngine.InputSystem;
 // "Attack" trigger + "AttackIndex" (0-3 = 4-hit combo, 4 = running slash).
 // Combo: a press during a hit queues the next one; after a hit ends the next press continues the combo only within
 // comboWindow seconds, otherwise it starts again from hit 1.
+// Each hit, as it starts, turns toward the lock target (or the stick) and steps forward (attackLunge).
 [RequireComponent(typeof(CharacterController))]
 public class CCPlayerController : MonoBehaviour
 {
@@ -23,6 +24,10 @@ public class CCPlayerController : MonoBehaviour
     public float acceleration = 40f;
     public float attackDeceleration = 10f; // a running slash carries the run's momentum into the cut
     public float comboWindow = 0.6f; // s after a hit ends in which the next press continues the combo
+    [Tooltip("Forward step (m/s) each hit starts with, so the body commits its weight into the cut.")]
+    public float attackLunge = 3.2f;
+    [Tooltip("Most a hit turns toward the lock target / stick direction as it starts (degrees).")]
+    public float attackAimAngle = 120f;
     public float rollSpeed = 6.5f;
     public float rollDuration = 0.55f; // the Roll clip is 0.63 s; control returns as it blends out
     public float turnSpeed = 900f;
@@ -39,8 +44,9 @@ public class CCPlayerController : MonoBehaviour
     InputAction move, sprint, attack, roll;
     Vector3 planarVelocity, rollDir;
     float verticalVelocity, rollTimer, comboExpire;
-    int comboNext, queuedFrom;
+    int comboNext, queuedFrom, attackState;
     bool wasAttacking, queued;
+    CCThirdPersonCamera orbit;
 
     void Awake()
     {
@@ -52,6 +58,7 @@ public class CCPlayerController : MonoBehaviour
         roll = map.FindAction("Jump", false);
         if (cameraTransform == null && Camera.main != null) cameraTransform = Camera.main.transform;
         if (animator == null) animator = GetComponentInChildren<Animator>();
+        if (cameraTransform != null) orbit = cameraTransform.GetComponent<CCThirdPersonCamera>();
     }
 
     void OnEnable() => actions.FindActionMap("Player", true).Enable();
@@ -66,11 +73,44 @@ public class CCPlayerController : MonoBehaviour
             : animator.GetCurrentAnimatorStateInfo(0).IsTag("Attack");
     }
 
+    // the attack state playing or being blended into (0 = none)
+    int CurrentAttackState()
+    {
+        if (animator == null || animator.runtimeAnimatorController == null) return 0;
+        var st = animator.IsInTransition(0) ? animator.GetNextAnimatorStateInfo(0) : animator.GetCurrentAnimatorStateInfo(0);
+        return st.IsTag("Attack") ? st.fullPathHash : 0;
+    }
+
+    // a hit just began (also a queued combo hit): turn toward the lock target or the stick, then step into it
+    void BeginHit(Vector3 forward, Vector3 right)
+    {
+        Vector3 aim = transform.forward;
+        var lockOn = orbit != null ? orbit.LockTarget : null;
+        if (lockOn != null)
+        {
+            Vector3 to = Vector3.ProjectOnPlane(lockOn.position - transform.position, Vector3.up);
+            if (to.sqrMagnitude > 0.01f) aim = to.normalized;
+        }
+        else
+        {
+            Vector2 r = move.ReadValue<Vector2>();
+            if (r.sqrMagnitude > 0.01f) aim = (forward * r.y + right * r.x).normalized;
+        }
+        transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(aim), attackAimAngle);
+        Vector3 fwd = transform.forward;
+        // a running slash keeps its run speed; otherwise the hit steps in
+        planarVelocity = fwd * Mathf.Max(Vector3.Dot(planarVelocity, fwd), attackLunge);
+    }
+
     void Update()
     {
         bool attacking = Attacking();
         Vector3 forward = cameraTransform != null ? Vector3.ProjectOnPlane(cameraTransform.forward, Vector3.up).normalized : Vector3.forward;
         Vector3 right = Vector3.Cross(Vector3.up, forward);
+
+        int hit = CurrentAttackState();
+        if (hit != 0 && hit != attackState && rollTimer <= 0f) BeginHit(forward, right);
+        attackState = hit;
 
         if (rollTimer <= 0f && !attacking && controller.isGrounded && roll != null && roll.WasPressedThisFrame() && animator != null)
         {

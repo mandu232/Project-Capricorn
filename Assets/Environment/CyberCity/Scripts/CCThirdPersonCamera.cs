@@ -34,8 +34,37 @@ public class CCThirdPersonCamera : MonoBehaviour
     public float collisionRadius = 0.3f;
     public LayerMask collisionMask = ~(1 << 2); // everything except Ignore Raycast (the player)
     public bool lockCursor = true;
+    [Header("Impact")]
+    [Tooltip("Shake oscillation (Hz) of a hit's camera kick.")]
+    public float shakeFrequency = 18f;
+    [Tooltip("How fast the kick dies out (1/s, real time, so it plays through hitstop).")]
+    public float shakeDecay = 14f;
 
     public Transform LockTarget { get; private set; }
+
+    float shakeAmp, shakeAge, kickDecay = 14f;
+    Vector3 shakeDir;
+
+    // a hit's kick: the view jolts along the swing (world direction) by `degrees`, then settles.
+    // decay < 0 uses shakeDecay; a smaller decay rumbles longer (blasts).
+    public void Impact(Vector3 worldDir, float degrees, float decay = -1f)
+    {
+        if (degrees < shakeAmp * Mathf.Exp(-kickDecay * shakeAge)) return; // a stronger kick is still playing
+        shakeDir = worldDir.sqrMagnitude > 1e-6f ? worldDir.normalized : Vector3.down;
+        shakeAmp = degrees;
+        shakeAge = 0f;
+        kickDecay = decay > 0f ? decay : shakeDecay;
+    }
+
+    // a blast at `at`: kicks the view away from it, fading with distance (none beyond `reach` m)
+    public void Blast(Vector3 at, float degrees, float reach)
+    {
+        float d = Vector3.Distance(transform.position, at);
+        float k = 1f - d / reach;
+        if (k <= 0f) return;
+        Vector3 away = (transform.position - at).normalized + Vector3.up * 0.6f;
+        Impact(away, degrees * k * k, shakeDecay * 0.5f);
+    }
 
     InputAction look;
     float yaw, pitch = 15f, aimYaw, aimPitch = 15f, yawVel, pitchVel, currentDistance;
@@ -160,7 +189,7 @@ public class CCThirdPersonCamera : MonoBehaviour
         if (Physics.SphereCast(pivot, collisionRadius, back, out RaycastHit hit, distance, collisionMask, QueryTriggerInteraction.Ignore))
             wantDist = Mathf.Max(0.6f, hit.distance);
         currentDistance = wantDist < currentDistance ? wantDist : Mathf.Lerp(currentDistance, wantDist, 6f * dt);
-        transform.SetPositionAndRotation(pivot + back * currentDistance, rot);
+        transform.SetPositionAndRotation(pivot + back * currentDistance, rot * ShakeRotation(rot));
 
         if (marker != null)
         {
@@ -175,6 +204,19 @@ public class CCThirdPersonCamera : MonoBehaviour
                 marker.localScale = Vector3.one * (Vector3.Distance(transform.position, at) * lockMarkerSize);
             }
         }
+    }
+
+    // rotation only (no position offset, so the wall probe above stays valid)
+    Quaternion ShakeRotation(Quaternion view)
+    {
+        if (shakeAmp <= 0f) return Quaternion.identity;
+        shakeAge += Time.unscaledDeltaTime;
+        float env = Mathf.Exp(-kickDecay * shakeAge);
+        if (env < 0.01f) { shakeAmp = 0f; return Quaternion.identity; }
+        // starts at full deflection along the swing, then swings back and forth around it
+        float a = shakeAmp * env * Mathf.Cos(shakeAge * shakeFrequency * Mathf.PI * 2f);
+        Vector3 local = Quaternion.Inverse(view) * shakeDir; // swing direction as seen by the camera
+        return Quaternion.Euler(-local.y * a, local.x * a, -local.x * a * 0.5f);
     }
 
     void OnDestroy()

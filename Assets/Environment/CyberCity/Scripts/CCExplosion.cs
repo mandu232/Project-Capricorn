@@ -33,8 +33,14 @@ public class CCExplosion : MonoBehaviour
             var rb = c.attachedRigidbody;
             if (rb != null && !rb.isKinematic) rb.AddExplosionForce(force, transform.position, radius, 0.6f, ForceMode.VelocityChange);
         }
+        // the shock reaches the camera: strong up close, fading out at shakeReach
+        var cam = Camera.main != null ? Camera.main.GetComponent<CCThirdPersonCamera>() : null;
+        if (cam != null) cam.Blast(transform.position, shakeDegrees, radius * shakeReachScale);
         Destroy(gameObject, 1.8f);
     }
+
+    const float shakeDegrees = 4f;     // camera kick at the blast centre
+    const float shakeReachScale = 6f;  // shaken up to blast radius x this (3.5 m radius -> 21 m)
 
     void Burst(string name, Material mat, int count, float lifeMin, float lifeMax, float speedMin, float speedMax,
                float sizeMin, float sizeMax, Color color, bool streaks)
