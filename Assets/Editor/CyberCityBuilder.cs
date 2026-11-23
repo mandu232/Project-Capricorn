@@ -1127,7 +1127,8 @@ public static class CyberCityBuilder
     // last Blender frame kept: KatanaCombo's cut follows through by frame 39, then it raises the sword overhead and holds
     // it there for ~2 s (ending the hit on that raise read as a wind-up that never comes down)
     static readonly Dictionary<string, int> PlayerClipEnd = new Dictionary<string, int> { { "KatanaCombo", 39 } };
-    // the block: KatanaCombo's frame 10 (blade held flat across the chest) as a still, looping pose
+    // the block: KatanaCombo's frame 10 (blade held flat across the chest) as a still pose; not looped, so the
+    // state clamps on its last frame instead of snapping 10 -> 9 every cycle
     const int GuardFrame = 10;
     // YamatoComboA holds three separate cuts; each becomes its own hit (Blender frames, split inside the holds)
     static readonly Dictionary<string, (string name, int first, int last)[]> PlayerClipSplit = new Dictionary<string, (string, int, int)[]>
@@ -1153,7 +1154,7 @@ public static class CyberCityBuilder
             c.name = ClipShortName(c.takeName);
             c.loopTime = System.Array.IndexOf(PlayerLoopClips, c.name) >= 0; // Blender loops end on a copy of frame 1, as Unity expects
             if (c.name == "KatanaCombo")
-                clips.Add(new ModelImporterClipAnimation { name = "Guard", takeName = c.takeName, loopTime = true,
+                clips.Add(new ModelImporterClipAnimation { name = "Guard", takeName = c.takeName, loopTime = false,
                     firstFrame = c.firstFrame + GuardFrame - 1, lastFrame = c.firstFrame + GuardFrame });
             if (PlayerClipEnd.TryGetValue(c.name, out int end)) c.lastFrame = Mathf.Min(c.lastFrame, c.firstFrame + end - 1);
             if (!split.TryGetValue(c.name, out var parts)) { clips.Add(c); continue; }
