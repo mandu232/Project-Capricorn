@@ -11,6 +11,8 @@
 #   blender -b --factory-startup --python Tools/Characters/enemy_anims.py [-- --only DRIZZEL] [--render <dir>]
 # --only <DIR> processes one rig; --render <dir> writes contact sheets of DRIZZLE's staff takes.
 import bpy, sys, os, math, re, types
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import export_anims
 from mathutils import Matrix, Quaternion, Vector
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
@@ -30,6 +32,8 @@ ENEMIES = [
     ("DRIZZEL/DRIZZLE_Lowpoly", "Stick", "Stick_Handle", "Stick_Bend.002"),
 ]
 TAKES = ["Idle", "Walk", "Run", "KatanaCombo", "YamatoComboA"]
+# rigs whose takes are now hand-animated in their model .blend (export_anims.py writes their FBX): never regenerated
+HAND_ANIMATED = ["SHOGUN/"]
 RENDER = sys.argv[sys.argv.index("--render") + 1] if "--render" in sys.argv else None
 # e.g. DRIZZEL: just that rig (live: set CC_ONLY in the exec globals)
 ONLY = globals().get("CC_ONLY") or (sys.argv[sys.argv.index("--only") + 1] if "--only" in sys.argv else None)
@@ -453,7 +457,7 @@ def kendo_takes(tgt, solve, bake, frames_of, W, hips_rest):
     sword_rest = bones["Katana"].matrix_local
     guard_rest = head(tgt, "Katana_Bend")                       # the tsuba: widest point of the mesh
     blade_rest = (tail(tgt, "Katana_Bend.002") - guard_rest).normalized()
-    edge_rest = arm_dir(Vector((1, 0, 0)))                     # the blade's wide side lies along world x at rest
+    edge_rest = arm_dir(Vector((-1, 0, 0)))                    # the cutting edge faces world -x at rest (the kissaki slants on that side)
 
     def flat(v, a):
         v = v - a * v.dot(a)
@@ -581,6 +585,9 @@ if True:
     for model, weapon, handle, tip in ENEMIES:
         if ONLY and not model.startswith(ONLY):
             continue
+        if any(model.startswith(h) for h in HAND_ANIMATED):
+            print("skip", model, "- hand-animated in", model + ".blend (export it with export_anims.py)")
+            continue
         load_source()
         fps = (sc.render.fps, sc.render.fps_base)
         tgt, _ = import_fbx(os.path.join(MODELS, model + ".fbx"))
@@ -616,13 +623,5 @@ if True:
                 bpy.data.actions.remove(a)
         bpy.data.objects.remove(src)
         use(tgt, made[0])
-        bpy.ops.object.select_all(action='DESELECT')
-        tgt.select_set(True)
-        bpy.context.view_layer.objects.active = tgt
-        bpy.ops.export_scene.fbx(filepath=out_path(model), use_selection=True, object_types={'ARMATURE'}, add_leaf_bones=False,
-                                 primary_bone_axis='Y', secondary_bone_axis='X', armature_nodetype='NULL',
-                                 bake_anim=True, bake_anim_use_all_actions=True, bake_anim_use_nla_strips=False,
-                                 bake_anim_force_startend_keying=True, bake_anim_simplify_factor=0.0,
-                                 apply_scale_options='FBX_SCALE_NONE', use_armature_deform_only=False)
-        print("wrote", out_path(model))
+        export_anims.export(tgt, out_path(model))
 
