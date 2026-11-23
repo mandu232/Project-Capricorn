@@ -13,7 +13,8 @@ using UnityEngine.InputSystem;
 // Each hit, as it starts, turns toward the lock target (or the stick) and steps forward (attackLunge).
 // Stagger (blade clash, enemy hit): knocked back, no control for a moment, leaning back (CCStaggerPose).
 // Right mouse / gamepad left shoulder held: guard ("Guard" bool), facing the lock target / camera and stepping slowly
-// (guardMoveSpeed) in any direction.
+// (guardMoveSpeed) in any direction. A hit blocked right after the guard went up is a perfect guard (CCExecution): time
+// slows, and the attack button then executes the enemy ("Execute" trigger, BeginExecution).
 [RequireComponent(typeof(CharacterController))]
 public class CCPlayerController : MonoBehaviour
 {
@@ -46,6 +47,7 @@ public class CCPlayerController : MonoBehaviour
     static readonly int AttackIndexId = Animator.StringToHash("AttackIndex");
     static readonly int RollId = Animator.StringToHash("Roll");
     static readonly int GuardId = Animator.StringToHash("Guard");
+    static readonly int ExecuteId = Animator.StringToHash("Execute");
     const int ComboHits = 3, RunSlashIndex = 3; // must match PlayerAttackClips in CyberCityBuilder
     const float AimTurnSpeed = 1500f; // deg/s: a hit turns to its target over a few frames instead of snapping
 
@@ -53,17 +55,24 @@ public class CCPlayerController : MonoBehaviour
     InputAction move, sprint, attack, roll;
     Vector3 planarVelocity, rollDir;
     Quaternion aimRot;
-    float verticalVelocity, rollTimer, comboExpire, staggerTimer, aimTurn;
+    float verticalVelocity, rollTimer, comboExpire, staggerTimer, aimTurn, executeTimer;
     int comboNext, queuedFrom, attackState;
     bool wasAttacking, queued;
+    Vector3 executeStand;
+    Transform executeTarget;
     CCThirdPersonCamera orbit;
     CCStaggerPose staggerPose;
+    CCExecution execution;
 
     public bool Staggered => staggerTimer > 0f;
     public bool IsAttacking => Attacking();
     // right mouse / left shoulder held while standing free: the guard pose; hits from the front are deflected (CCKatanaCutter)
     public bool Guarding { get; private set; }
+    // unscaled time the current guard went up (a hit landing just after it is a perfect guard: CCExecution)
+    public float GuardSince { get; private set; }
     public bool Rolling => rollTimer > 0f;
+    // playing the execution: no control, can't be hit or knocked about
+    public bool Executing => executeTimer > 0f;
     public CharacterController Body => controller;
 
     void Awake()
@@ -78,11 +87,34 @@ public class CCPlayerController : MonoBehaviour
         if (animator == null) animator = GetComponentInChildren<Animator>();
         if (cameraTransform != null) orbit = cameraTransform.GetComponent<CCThirdPersonCamera>();
         staggerPose = GetComponentInChildren<CCStaggerPose>();
+        execution = GetComponent<CCExecution>();
+    }
+
+    // the execution (CCExecution): face the target, dash to `stand` while winding up, play "Execute" for `seconds`
+    public void BeginExecution(Transform target, Vector3 stand, float seconds)
+    {
+        executeTarget = target;
+        executeStand = stand;
+        executeTimer = seconds;
+        staggerTimer = rollTimer = aimTurn = 0f;
+        queued = false;
+        comboNext = 0;
+        Guarding = false;
+        Vector3 to = Vector3.ProjectOnPlane(target.position - transform.position, Vector3.up);
+        if (to.sqrMagnitude > 1e-4f) transform.rotation = Quaternion.LookRotation(to);
+        if (animator != null)
+        {
+            animator.SetBool(GuardId, false);
+            animator.ResetTrigger(AttackId);
+            animator.ResetTrigger(RollId);
+            animator.SetTrigger(ExecuteId);
+        }
     }
 
     // knocked back by a blade clash or an enemy hit: slides with `push` (m/s), can't act for `seconds`
     public void Stagger(Vector3 push, float seconds)
     {
+        if (Executing) return; // mid-execution nothing knocks the player about
         push.y = 0f;
         staggerTimer = seconds;
         rollTimer = aimTurn = 0f;
@@ -155,12 +187,17 @@ public class CCPlayerController : MonoBehaviour
             transform.rotation = Quaternion.RotateTowards(transform.rotation, aimRot, AimTurnSpeed * Time.deltaTime);
         }
 
+        // a perfect guard opened the execution window: the attack button executes instead of swinging
+        if (execution != null && execution.Ready && attack != null && attack.WasPressedThisFrame()) execution.Execute();
+
         bool guardHeld = (Mouse.current != null && Mouse.current.rightButton.isPressed)
                       || (Gamepad.current != null && Gamepad.current.leftShoulder.isPressed);
-        Guarding = guardHeld && staggerTimer <= 0f && rollTimer <= 0f && !attacking; // not isGrounded: it flickers standing still
+        bool wasGuarding = Guarding;
+        Guarding = guardHeld && staggerTimer <= 0f && rollTimer <= 0f && !attacking && !Executing; // not isGrounded: it flickers standing still
+        if (Guarding && !wasGuarding) GuardSince = Time.unscaledTime;
         if (animator != null) animator.SetBool(GuardId, Guarding);
 
-        if (staggerTimer <= 0f && rollTimer <= 0f && !attacking && controller.isGrounded && roll != null && roll.WasPressedThisFrame() && animator != null)
+        if (!Executing && staggerTimer <= 0f && rollTimer <= 0f && !attacking && controller.isGrounded && roll != null && roll.WasPressedThisFrame() && animator != null)
         {
             Vector2 r = move.ReadValue<Vector2>();
             rollDir = r.sqrMagnitude > 0.01f ? (forward * r.y + right * r.x).normalized : transform.forward;
@@ -169,7 +206,18 @@ public class CCPlayerController : MonoBehaviour
             animator.SetTrigger(RollId);
             rollTimer = rollDuration;
         }
-        if (staggerTimer > 0f) // knocked back: slide to a stop, no control
+        if (executeTimer > 0f) // executing: close in on the stand point while winding up, then hold still, facing the target
+        {
+            executeTimer -= Time.deltaTime;
+            Vector3 gap = Vector3.ProjectOnPlane(executeStand - transform.position, Vector3.up);
+            planarVelocity = gap.sqrMagnitude > 1e-4f ? Vector3.ClampMagnitude(gap / Mathf.Max(Time.deltaTime, 1e-4f), 14f) : Vector3.zero;
+            if (executeTarget != null)
+            {
+                Vector3 to = Vector3.ProjectOnPlane(executeTarget.position - transform.position, Vector3.up);
+                if (to.sqrMagnitude > 1e-4f) transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(to), 720f * Time.deltaTime);
+            }
+        }
+        else if (staggerTimer > 0f) // knocked back: slide to a stop, no control
         {
             staggerTimer -= Time.deltaTime;
             planarVelocity = Vector3.MoveTowards(planarVelocity, Vector3.zero, staggerFriction * Time.deltaTime);

@@ -365,6 +365,126 @@ for name, frames, lean in (("F", list(range(w0, w1 + 1)), {}), ("B", back, {}),
                            ("L", list(range(w0, w1 + 1)), strafe(90)), ("R", list(range(w0, w1 + 1)), strafe(-90))):
     made.append(bake(walk, frames, lean, "AN_Gekkou_GuardWalk" + name, pose_fn=guard_pose, carry=False))
 
+# ---- execution (a perfect guard, then the attack button: CCExecution): one huge horizontal cut, the whole body in it.
+# From the guard: coil (hips and shoulders wound to the right, the sword drawn back past the right hip, weight on the
+# back foot), then uncoil from the ground up: the front (left) foot steps in and plants, the body sinks into a lunge,
+# hips lead, the spine and shoulders whip after them, and the arm carries the blade flat across the front from right
+# to left; follow through with the shoulders turned past the target, hold (zanshin), and rise back into a stance.
+# Every key is a whole-body pose: hips (yaw / drop / forward), spine (yaw on top of the hips, forward lean), the feet
+# (two-bone IK onto the floor, toes turned), the sword hand (on a circle around the chest) and the blade (yaw / pitch).
+EXEC_IMPACT = 11   # frame the blade passes straight ahead (CCExecution cuts the target then)
+EXEC_KEYS = [
+    #  f   hips yaw, spine yaw, lean, drop,  fwd | left foot f, l, lift, yaw | right foot f, l, lift, yaw | hand phi, r, h | blade yaw, pitch
+    (1,  (0,   0,   0,  0.00,  0.00,   0.00, 0.00, 0.00,  0,  0.00,  0.00, 0.00,   0,  -47, 0.66, 1.28,   82,  34)),
+    (4,  (-15, -15, -2, 0.04, -0.02,   0.03, 0.00, 0.00,  0, -0.06,  0.00, 0.00,  -5,  -85, 0.55, 1.26,  -60,  28)),
+    (7,  (-35, -35, -6, 0.10, -0.05,   0.10, 0.00, 0.00,  0, -0.15, -0.04, 0.00, -10, -115, 0.42, 1.22, -155,  15)),
+    (9,  (-30, -30, -2, 0.12,  0.02,   0.30, 0.03, 0.10,  8, -0.17, -0.04, 0.00,  -5, -100, 0.48, 1.22, -140,  10)),
+    (11, (5,   15,  10, 0.18,  0.18,   0.55, 0.05, 0.00, 15, -0.18, -0.05, 0.00,  10,  -20, 0.62, 1.22,   -5,   0)),
+    (13, (30,  35,  15, 0.21,  0.27,   0.55, 0.05, 0.00, 18, -0.20, -0.05, 0.00,  25,   45, 0.60, 1.18,   80,  -4)),
+    (16, (45,  50,  18, 0.23,  0.31,   0.55, 0.05, 0.00, 20, -0.20, -0.04, 0.02,  35,   80, 0.55, 1.12,  130, -10)),
+    (26, (42,  48,  16, 0.24,  0.31,   0.55, 0.05, 0.00, 20, -0.20, -0.04, 0.02,  35,   78, 0.52, 1.08,  128, -12)),
+    (34, (20,  20,   8, 0.14,  0.18,   0.30, 0.04, 0.05, 10, -0.10, -0.03, 0.00,  15,   20, 0.48, 1.02,   60, -25)),
+    (40, (0,   5,    2, 0.04,  0.03,   0.05, 0.00, 0.00,  0, -0.03,  0.00, 0.00,   0,  -20, 0.45, 1.00,   10, -35)),
+]
+EXEC_FRAMES = EXEC_KEYS[-1][0]
+
+def exec_params(f):
+    """Catmull-Rom through the keys (velocity carries through the swing instead of stopping at every key)."""
+    ks = EXEC_KEYS
+    i = max(k for k in range(len(ks) - 1) if ks[k][0] <= f) if f < ks[-1][0] else len(ks) - 2
+    (f1, p1), (f2, p2) = ks[i], ks[i + 1]
+    p0 = ks[i - 1][1] if i > 0 else p1
+    p3 = ks[i + 2][1] if i + 2 < len(ks) else p2
+    t = min(max((f - f1) / (f2 - f1), 0.0), 1.0)
+    return [0.5 * (2 * b + (c - a) * t + (2 * a - 5 * b + 4 * c - d) * t * t + (3 * b - a - 3 * c + d) * t ** 3)
+            for a, b, c, d in zip(p0, p1, p2, p3)]
+
+def two_bone(upper, mid, end, target, pole):
+    S, E0, H0 = ws(upper), ws(mid), ws(end)
+    l1, l2 = (E0 - S).length, (H0 - E0).length
+    n = (target - S).normalized()
+    d = min((target - S).length, (l1 + l2) * 0.999)
+    a = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
+    p = (pole - n * pole.dot(n)).normalized()
+    aim_bone(upper, mid, S + n * a + p * math.sqrt(max(l1 * l1 - a * a, 0.0)))
+    aim_bone(mid, end, S + n * d)
+
+use(idle)
+sc.frame_set(1)
+X_F, X_L, X_U = body_axes()
+X_FLOOR = min(ws("mixamorig:LeftToeBase").z, ws("mixamorig:RightToeBase").z)
+X_CHEST = ws("mixamorig:Spine2")
+X_FEET = {s: (ws(f"mixamorig:{s}Foot"), (arm.matrix_world @ pbs[f"mixamorig:{s}Foot"].matrix).to_3x3().normalized())
+          for s in ("Left", "Right")}
+
+def yaw(deg):
+    return Matrix.Rotation(math.radians(deg), 3, X_U)
+
+def turn_world(bone, R):
+    pb = pbs[bone]
+    a = pb.head.copy()
+    pb.matrix = Matrix.Translation(a) @ (W3.inverted() @ R @ W3).to_4x4() @ Matrix.Translation(-a) @ pb.matrix
+    bpy.context.view_layer.update()
+
+def exec_pose(i, n):
+    (hy, sy, lean, drop, fwd, lff, lfl, lfz, lfy, rff, rfl, rfz, rfy, phi, r, h, by, bp) = exec_params(i + 1)
+    # hips: turned, sunk and carried forward (everything above and the legs follow; the feet are put back below)
+    hb = pbs["mixamorig:Hips"]
+    hp = ws("mixamorig:Hips")
+    mw = arm.matrix_world @ hb.matrix
+    hb.matrix = arm.matrix_world.inverted() @ (Matrix.Translation(X_F * fwd - X_U * drop) @ Matrix.Translation(hp)
+                                               @ yaw(hy).to_4x4() @ Matrix.Translation(-hp) @ mw)
+    bpy.context.view_layer.update()
+    # spine: the shoulders wind further than the hips, and lean into the lunge; neck and head keep the eyes on the target
+    facing = yaw(hy + sy * 0.5) @ X_F
+    lean_axis = X_U.cross(facing).normalized()
+    for b, ws_, wl in (("mixamorig:Spine", 0.30, 0.40), ("mixamorig:Spine1", 0.35, 0.30), ("mixamorig:Spine2", 0.35, 0.30)):
+        turn_world(b, yaw(sy * ws_) @ Matrix.Rotation(math.radians(lean * wl), 3, lean_axis))
+    for b in ("mixamorig:Neck", "mixamorig:Head"):
+        turn_world(b, yaw(-(hy + sy) * 0.38) @ Matrix.Rotation(math.radians(-lean * 0.45), 3, lean_axis))
+    # feet: planted on the floor where the key puts them, knees bent forward and a little out
+    for side, (ff, fl, fz, fy), out in (("Left", (lff, lfl, lfz, lfy), X_L), ("Right", (rff, rfl, rfz, rfy), -X_L)):
+        foot0, rot0 = X_FEET[side]
+        two_bone(f"mixamorig:{side}UpLeg", f"mixamorig:{side}Leg", f"mixamorig:{side}Foot",
+                 foot0 + X_F * ff + X_L * fl + X_U * fz, yaw(hy * 0.5) @ X_F + out * 0.3)
+        fb = pbs[f"mixamorig:{side}Foot"]
+        loc = fb.matrix.translation.copy()
+        fb.matrix = Matrix.Translation(loc) @ (W3.inverted() @ yaw(fy) @ rot0).to_4x4()
+        bpy.context.view_layer.update()
+    # sword hand on a circle around the chest (carried with the lunge), the elbow down and away from the body
+    centre = X_CHEST + X_F * fwd
+    radial = yaw(phi) @ X_F
+    hand = centre + radial * r + X_U * (h - (X_CHEST.z - X_FLOOR))
+    reach_right_hand(hand, -X_U + radial * 0.6)
+    blade = yaw(by) @ (X_F * math.cos(math.radians(bp)) + X_U * math.sin(math.radians(bp)))
+    point_katana(blade, X_U.cross(blade))   # the edge leads the right-to-left sweep
+
+made.append(bake(idle, [1] * EXEC_FRAMES, {}, "AN_Gekkou_Execute", pose_fn=exec_pose, carry=False))
+
+def execute_check(act):
+    """At the impact frame: blade direction / tip speed; planted feet sliding; closest blade-to-torso distance."""
+    use(act)
+    tips, feet, clear = {}, {"Left": [], "Right": []}, 9.0
+    for f in range(1, EXEC_FRAMES + 1):
+        sc.frame_set(f)
+        g, t = ws("Katana_Bend"), arm.matrix_world @ pbs["Katana_Bend.002"].tail
+        tips[f] = (g, t)
+        for s in feet:
+            feet[s].append(ws(f"mixamorig:{s}Foot"))
+        a, b = ws("mixamorig:Hips"), ws("mixamorig:Neck")
+        for k in range(1, 11):
+            p = g + (t - g) * (k / 10)
+            q = a + (b - a) * min(max((p - a).dot(b - a) / (b - a).length_squared, 0.0), 1.0)
+            clear = min(clear, (p - q).length)
+    g, t = tips[EXEC_IMPACT]
+    d = (t - g).normalized()
+    speed = max(((tips[f][1] - tips[f - 1][1]).length * 30) for f in range(EXEC_IMPACT - 2, EXEC_IMPACT + 3))
+    slide = {s: max((feet[s][f] - feet[s][f0]).length for f in range(f0, 26)) for s, f0 in (("Left", EXEC_IMPACT - 1), ("Right", 6))}
+    print(f"check Execute: impact frame {EXEC_IMPACT}: blade {d.dot(X_F):+.2f} fwd {d.dot(X_L):+.2f} left {d.z:+.2f} up, "
+          f"{(g + t).z / 2 - X_FLOOR:.2f} m high, tip up to {speed:.0f} m/s; planted feet slide L {slide['Left'] * 100:.1f} cm "
+          f"R {slide['Right'] * 100:.1f} cm; blade keeps {clear:.2f} m off the spine")
+execute_check(made[-1])
+
 # YamatoComboA, cleaned up (hits 1-3 + sheath, as AN_Gekkou_YamatoCombo):
 # - frames 20-43 (hit 2 and the start of hit 3): the source spins the katana up to 175 deg inside the hand and lets the
 #   grip drift 16 cm off the palm; the sword is held rigidly instead (its blade path stays clear of the body)

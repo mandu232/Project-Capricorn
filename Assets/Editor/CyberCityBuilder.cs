@@ -1080,6 +1080,7 @@ public static class CyberCityBuilder
         AddPlayerSprings(vis);
         var cutter = player.AddComponent<CCKatanaCutter>(); // swings slice CCSliceable props and enemies
         cutter.animator = anim;
+        player.AddComponent<CCExecution>(); // perfect guard -> slow motion -> attack executes
         foreach (var t in vis.GetComponentsInChildren<Transform>(true))
         {
             if (t.name == "Katana_Handle") cutter.bladeBase = t;
@@ -1357,6 +1358,24 @@ public static class CyberCityBuilder
         guardOut.duration = 0.12f;
         guardOut.AddCondition(UnityEditor.Animations.AnimatorConditionMode.IfNot, 0f, "Guard");
         guardOut.interruptionSource = UnityEditor.Animations.TransitionInterruptionSource.Destination;
+
+        // execution (CCExecution, after a perfect guard): from any state, the whole-body horizontal cut, then sheathe.
+        // Tagged "Execute", not "Attack": the katana sweep doesn't run during it (CCExecution cuts the target itself).
+        ctrl.AddParameter("Execute", AnimatorControllerParameterType.Trigger);
+        var execute = sm.AddState("Execute", new Vector3(300f, -360f, 0f));
+        execute.motion = Clip("Execute");
+        execute.tag = "Execute";
+        var executeIn = sm.AddAnyStateTransition(execute);
+        executeIn.hasExitTime = false;
+        executeIn.duration = 0.05f;
+        executeIn.canTransitionToSelf = false;
+        executeIn.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Execute");
+        var executeOut = execute.AddTransition(sheathe);
+        executeOut.hasExitTime = true;
+        executeOut.hasFixedDuration = true;
+        executeOut.duration = AttackExitBlend;
+        executeOut.exitTime = Mathf.Clamp01(1f - AttackExitBlend / execute.motion.averageDuration);
+        executeOut.interruptionSource = UnityEditor.Animations.TransitionInterruptionSource.Destination;
 
         // sheathing: the player is free during it (no tag), so it takes every action Locomotion takes (same transitions,
         // listed in the same order), gives way to Locomotion as soon as the body moves (an in-place clip under a moving

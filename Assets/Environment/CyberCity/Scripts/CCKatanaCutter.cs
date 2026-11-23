@@ -14,8 +14,9 @@ using UnityEngine.InputSystem;
 //      A duelist holding its parry stance turns a frontal blow aside instead: the player is staggered (parriedStun).
 //   2. cuts: an enemy blow takes cutDamage from its health and makes it flinch; the blow that empties it cuts it apart
 //   3. enemy hits: a fast-moving enemy weapon touching the player's capsule costs that enemy's hitDamage and knocks the
-//      player back (not while rolling). Guarding and facing the attacker deflects it instead: no damage, a short
-//      stun for the player and a long one for the enemy, with the clash's sparks.
+//      player back (not while rolling or executing). Guarding and facing the attacker deflects it instead: no damage, a
+//      short stun for the player and a long one for the enemy, with the clash's sparks. Within perfectWindow of raising
+//      the guard it is a perfect guard: the player doesn't budge and CCExecution opens its slow-motion execution window.
 [DefaultExecutionOrder(1100)]
 public class CCKatanaCutter : MonoBehaviour
 {
@@ -76,10 +77,11 @@ public class CCKatanaCutter : MonoBehaviour
     Vector3 prevBase, prevTip, prevRoot;
     int swing;
     bool primed, impactThisSwing, clashedThisSwing, stopping, rumbling;
-    float stopUntil, rumbleUntil, savedScale = 1f;
+    float stopUntil, rumbleUntil;
     CCThirdPersonCamera cam;
     CCPlayerController player;
     CCPlayerHealth health;
+    CCExecution execution;
     // the strongest cut this frame: one impact per swing, at its heaviest
     float frameWeight;
     Vector3 frameDir;
@@ -92,6 +94,7 @@ public class CCKatanaCutter : MonoBehaviour
         if (Camera.main != null) cam = Camera.main.GetComponent<CCThirdPersonCamera>();
         player = GetComponent<CCPlayerController>();
         health = GetComponent<CCPlayerHealth>();
+        execution = GetComponent<CCExecution>();
     }
 
     // runs at any time scale, so it ends the freeze it started
@@ -107,7 +110,9 @@ public class CCKatanaCutter : MonoBehaviour
         if (rumbling) EndRumble();
     }
 
-    void EndStop() { Time.timeScale = savedScale; stopping = false; }
+    // back to the base pace: normal, or the perfect guard's slow motion (CCExecution)
+    void EndStop() { Time.timeScale = CCExecution.BaseTimeScale; stopping = false; }
+    public bool Freezing => stopping;
     void EndRumble() { Gamepad.current?.SetMotorSpeeds(0f, 0f); rumbling = false; }
 
     void LateUpdate()
@@ -228,7 +233,7 @@ public class CCKatanaCutter : MonoBehaviour
         e.SpendSwing();
         // the enemy is always out longer than the player, however tough it is
         e.Stagger(away * enemyKnockback, Mathf.Max(eStun * e.staggerScale, pStun + 0.3f));
-        if (player != null) player.Stagger(-away * pKnock, pStun);
+        if (player != null && pStun > 0f) player.Stagger(-away * pKnock, pStun);
         CCClashFX.Spawn(point, clashMaterial, swingDir);
         Freeze(clashHitStop);
         if (cam != null) cam.Impact(swingDir, clashShake);
@@ -251,7 +256,7 @@ public class CCKatanaCutter : MonoBehaviour
     // enemy weapons that are swinging fast and touch the player's body
     void EnemyHits()
     {
-        if (player == null || player.Rolling || player.Staggered || (health != null && health.Dead)) return;
+        if (player == null || player.Rolling || player.Staggered || player.Executing || (health != null && health.Dead)) return;
         var cc = player.Body;
         Vector3 c = player.transform.TransformPoint(cc.center);
         float half = Mathf.Max(0f, cc.height * 0.5f - cc.radius);
@@ -264,6 +269,14 @@ public class CCKatanaCutter : MonoBehaviour
             push = push.sqrMagnitude > 1e-4f ? push.normalized : -player.transform.forward;
             if (player.Guarding && Vector3.Dot(player.transform.forward, -push) > 0.3f)
             {
+                // blocked just as the guard went up: a perfect guard. The player stands firm, the enemy is wide open,
+                // time slows and the attack button executes it (CCExecution)
+                if (execution != null && Time.unscaledTime - player.GuardSince <= execution.perfectWindow)
+                {
+                    Clash(e, at, e.SwingDir, 0f, 0f, deflectEnemyStun);
+                    execution.OnPerfectGuard(e);
+                    return;
+                }
                 // blocked from the front: the blow is knocked aside, the player barely rocks, the enemy reels
                 Clash(e, at, e.SwingDir, deflectKnockback, deflectPlayerStun, deflectEnemyStun);
                 return;
@@ -289,10 +302,9 @@ public class CCKatanaCutter : MonoBehaviour
         Rumble(rumble.x * k, rumble.y * k, stop + 0.08f);
     }
 
-    void Freeze(float seconds)
+    public void Freeze(float seconds)
     {
         if (seconds <= 0f) return;
-        if (!stopping) savedScale = Time.timeScale;
         stopping = true;
         stopUntil = Mathf.Max(stopUntil, Time.unscaledTime + seconds);
         Time.timeScale = hitStopScale;
