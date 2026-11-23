@@ -12,7 +12,8 @@ using UnityEngine.InputSystem;
 // comboWindow seconds, otherwise it starts again from hit 1.
 // Each hit, as it starts, turns toward the lock target (or the stick) and steps forward (attackLunge).
 // Stagger (blade clash, enemy hit): knocked back, no control for a moment, leaning back (CCStaggerPose).
-// Right mouse / gamepad left shoulder held: guard ("Guard" bool), standing still and facing the lock target / camera.
+// Right mouse / gamepad left shoulder held: guard ("Guard" bool), facing the lock target / camera and stepping slowly
+// (guardMoveSpeed) in any direction.
 [RequireComponent(typeof(CharacterController))]
 public class CCPlayerController : MonoBehaviour
 {
@@ -23,6 +24,8 @@ public class CCPlayerController : MonoBehaviour
     public float walkSpeed = 5f;
     public float sprintSpeed = 7f;
     public float strafeSpeed = 1.8f; // walking backward / sideways (walk clip at 1.58x)
+    [Tooltip("Stepping speed (m/s) while guarding, any direction; the guard-walk clips play at this / 1.14 m/s.")]
+    public float guardMoveSpeed = 1.1f;
     public float acceleration = 40f;
     public float attackDeceleration = 10f; // a running slash carries the run's momentum into the cut
     public float comboWindow = 0.6f; // s after a hit ends in which the next press continues the combo
@@ -200,9 +203,12 @@ public class CCPlayerController : MonoBehaviour
         int state = animator != null ? animator.GetCurrentAnimatorStateInfo(0).fullPathHash : 0;
         if (queued && state != queuedFrom) queued = false; // the queued hit has started
 
-        if (Guarding) // planted, facing the lock target (or where the camera looks)
+        if (Guarding) // stepping slowly in any direction, facing the lock target (or where the camera looks)
         {
-            planarVelocity = Vector3.MoveTowards(planarVelocity, Vector3.zero, acceleration * Time.deltaTime);
+            Vector2 g = move.ReadValue<Vector2>();
+            Vector3 step = forward * g.y + right * g.x;
+            if (step.sqrMagnitude > 1f) step.Normalize();
+            planarVelocity = Vector3.MoveTowards(planarVelocity, step * guardMoveSpeed, acceleration * Time.deltaTime);
             var lockOn = orbit != null ? orbit.LockTarget : null;
             Vector3 face = lockOn != null ? Vector3.ProjectOnPlane(lockOn.position - transform.position, Vector3.up) : forward;
             if (face.sqrMagnitude > 0.01f)

@@ -8,6 +8,10 @@
 #   AN_Gekkou_BackLeft / BackRight - the reversed walk with hips turned 45 deg, chest turned to the front
 #   AN_Gekkou_Roll      - procedural forward roll from the idle pose (curl into a ball that turns 360 deg about its
 #                        own centre, low enough to roll over the back)
+#   AN_Gekkou_Guard     - block: the idle stance with SHOGUN's parry angle (arm placed by two-bone IK)
+#   AN_Gekkou_GuardWalkF / B / L / R - stepping forward / back / sideways while holding that block
+#   AN_Gekkou_YamatoCombo - YamatoComboA (3 hits + sheath) with the katana held rigidly in the hand and hit 2's
+#                        one-frame body snap spread over three frames
 # The katana is a root-level bone keyed in armature space, so after changing the spine it is re-keyed every frame to
 # keep its original offset from the right hand; the scabbard (its child in the rig) is put back in the left hand.
 #   blender -b --factory-startup --python Tools/Characters/gekkou_extra_anims.py [-- --check]
@@ -20,11 +24,15 @@ SRC = os.path.join(ROOT, "Assets", "Models", "GEKKOU", "GEKKOU_lowpoly_shared.fb
 OUT = os.path.join(ROOT, "Assets", "Models", "GEKKOU", "GEKKOU_anims_extra.fbx")
 CHECK = "--check" in sys.argv
 
-bpy.ops.wm.read_factory_settings(use_empty=True)
+if bpy.app.background:
+    bpy.ops.wm.read_factory_settings(use_empty=True)
+else:  # run in the user's live Blender: work in a scene of its own and leave the open file's data alone
+    bpy.context.window.scene = bpy.data.scenes.new("GEKKOU_Extra")
+OBJS0, ACTS0 = set(bpy.data.objects), set(bpy.data.actions)
 bpy.ops.import_scene.fbx(filepath=SRC, automatic_bone_orientation=False)
-arm = next(o for o in bpy.data.objects if o.type == 'ARMATURE')
+arm = next(o for o in bpy.data.objects if o not in OBJS0 and o.type == 'ARMATURE')
 for o in list(bpy.data.objects):
-    if o is not arm:
+    if o not in OBJS0 and o is not arm:
         bpy.data.objects.remove(o)
 sc = bpy.context.scene
 pbs = arm.pose.bones
@@ -32,7 +40,7 @@ for pb in pbs:
     pb.rotation_mode = 'QUATERNION'
 
 def action(part):
-    return next(a for a in bpy.data.actions if a.name.endswith(part))
+    return next(a for a in bpy.data.actions if a not in ACTS0 and a.name.endswith(part))
 
 def use(act):
     arm.animation_data.action = act
@@ -86,10 +94,10 @@ def lift_right_arm(deg):
     h = pb.head.copy()
     pb.matrix = Matrix.Translation(h) @ Matrix.Rotation(ang, 4, axis.normalized()) @ Matrix.Translation(-h) @ pb.matrix
 
-def bake(src, frames, lean, name, arm_lift=0.0, pose_fn=None):
+def bake(src, frames, lean, name, arm_lift=0.0, pose_fn=None, carry=True):
     """frames: source frame per output frame. lean: {bone: (axis, degrees)}: 'X' + = forward, 'Y' + = turn left.
     arm_lift: degrees the right upper arm is raised (the katana follows the hand).
-    pose_fn(i, n): extra per-frame posing (the roll)."""
+    pose_fn(i, n): extra per-frame posing (the roll). carry=False: pose_fn places the katana itself."""
     use(src)
     poses = []
     for i, f in enumerate(frames):
@@ -108,8 +116,9 @@ def bake(src, frames, lean, name, arm_lift=0.0, pose_fn=None):
         if arm_lift:
             lift_right_arm(arm_lift)
             bpy.context.view_layer.update()
-        pbs["Katana"].matrix = pbs["mixamorig:RightHand"].matrix @ hand_old.inverted() @ kat_old
-        bpy.context.view_layer.update()
+        if carry:
+            pbs["Katana"].matrix = pbs["mixamorig:RightHand"].matrix @ hand_old.inverted() @ kat_old
+            bpy.context.view_layer.update()
         # the scabbard hangs under Katana_Handle in the rig but is held in the left hand: re-keying the katana dragged
         # it along with the sword arm, so put it back where it was relative to the left hand
         pbs["Scabbard"].matrix = pbs["mixamorig:LeftHand"].matrix @ lhand_old.inverted() @ scab_old
@@ -274,13 +283,142 @@ def roll_pose(i, n):
 
 made.append(bake(idle, [1] * ROLL_FRAMES, {}, "AN_Gekkou_Roll", pose_fn=roll_pose))
 
+# ---- posing helpers for the guard and the combo fix. The katana is placed rigidly in the right hand with the grip it
+# has while the YamatoComboA cut is held (frame 16); BLADE / EDGE are its blade and cutting-edge axes in the Katana
+# bone's own space (edge measured from the mesh: the kissaki's point sits on the back, so the edge is the other side;
+# during a cut it leads the swing).
+BLADE_AXIS, EDGE_AXIS = Vector((0.0854, 0.0, 0.9963)), Vector((-0.9963, 0.0, 0.0854))
+yamato = action("AN_Gekkou_Attack_YamatoComboA")
+use(yamato)
+sc.frame_set(16)
+GRIP = pbs["mixamorig:RightHand"].matrix.inverted() @ pbs["Katana"].matrix
+W3 = arm.matrix_world.to_3x3().normalized()
+
+def hold_katana():
+    pbs["Katana"].matrix = pbs["mixamorig:RightHand"].matrix @ GRIP
+    bpy.context.view_layer.update()
+
+def aim_bone(bone, child, target):
+    """Turn `bone` about its head so its child's head points at world `target`."""
+    pb = pbs[bone]
+    h = ws(bone)
+    q = (ws(child) - h).rotation_difference(target - h)
+    a = pb.head.copy()
+    pb.matrix = Matrix.Translation(a) @ (W3.inverted() @ q.to_matrix() @ W3).to_4x4() @ Matrix.Translation(-a) @ pb.matrix
+    bpy.context.view_layer.update()
+
+def reach_right_hand(target, pole):
+    """Two-bone IK: shoulder -> elbow -> wrist onto world `target`, the elbow bent toward world direction `pole`."""
+    S, E0, H0 = ws("mixamorig:RightArm"), ws("ForeArm.R"), ws("mixamorig:RightHand")
+    l1, l2 = (E0 - S).length, (H0 - E0).length
+    n = (target - S).normalized()
+    d = min((target - S).length, (l1 + l2) * 0.999)
+    a = (l1 * l1 - l2 * l2 + d * d) / (2 * d)
+    p = (pole - n * pole.dot(n)).normalized()
+    aim_bone("mixamorig:RightArm", "ForeArm.R", S + n * a + p * math.sqrt(max(l1 * l1 - a * a, 0.0)))
+    aim_bone("ForeArm.R", "mixamorig:RightHand", S + n * d)
+
+def point_katana(blade, edge):
+    """Turn the right hand so the held katana's blade points along world `blade` with the edge toward `edge`."""
+    blade = blade.normalized()
+    edge = (edge - blade * edge.dot(blade)).normalized()
+    world = Matrix((blade, edge, blade.cross(edge))).transposed() @ \
+        Matrix((BLADE_AXIS, EDGE_AXIS, BLADE_AXIS.cross(EDGE_AXIS))).transposed().inverted()
+    pb = pbs["mixamorig:RightHand"]
+    loc = pb.matrix.translation.copy()
+    pb.matrix = Matrix.Translation(loc) @ (W3.inverted() @ world @ GRIP.to_3x3().inverted()).to_4x4()
+    bpy.context.view_layer.update()
+    hold_katana()
+
+def body_axes():
+    up = Vector((0, 0, 1))
+    s = ws("mixamorig:RightArm") - ws("mixamorig:LeftArm")
+    s.z = 0
+    face = up.cross(s).normalized()
+    return face, up.cross(face).normalized(), up   # forward, left, up
+
+# block (still pose) on the idle stance, copying SHOGUN's KendoParry hold (its frames 7-37, measured in
+# SHOGUN_Lowpoly.blend): the sword arm reaches almost straight out, hand in front of the face, and the blade rises across
+# the body to the character's left at ~34 deg, edge out toward the attacker. Body-relative, so it fits GEKKOU's size:
+# hand / elbow are given from the right shoulder in units of the arm's length, the blade and edge as directions. The
+# left hand keeps the scabbard at the hip.
+# SHOGUN's hand is (0.779, 0.347, 0.451): up at face height and in toward the middle. GEKKOU's sits lower, just under
+# the shoulder, and well out to the right with the elbow open, so the blade, not the hand, covers the body: the middle
+# of the blade crosses the body's centre line in front of the chest / face. The blade keeps SHOGUN's angle.
+GUARD_HAND = (0.62, -0.56, -0.10)      # right hand from the right shoulder / arm length: forward, left, up
+GUARD_ELBOW = (0.0, -0.20, -0.10)      # the elbow's bend off the shoulder-hand line (down and out to the right)
+GUARD_BLADE = (0.12, 0.82, 0.56)       # blade direction: forward, left, up
+GUARD_EDGE = (0.94, 0.10, -0.34)       # cutting edge direction
+
+def guard_pose(i, n):
+    face, left, up = body_axes()
+    S = ws("mixamorig:RightArm")
+    reach = (ws("ForeArm.R") - S).length + (ws("mixamorig:RightHand") - ws("ForeArm.R")).length
+    body = lambda v: face * v[0] + left * v[1] + up * v[2]
+    reach_right_hand(S + body(GUARD_HAND) * reach, body(GUARD_ELBOW))
+    point_katana(body(GUARD_BLADE), body(GUARD_EDGE))
+
+made.append(bake(idle, [1, 1], {}, "AN_Gekkou_Guard", pose_fn=guard_pose, carry=False))
+# stepping while guarding: the walk cycles (forward, reversed, hips turned for the side steps) with the guard arm and
+# blade posed on every frame against the chest, so the block holds while the legs walk
+for name, frames, lean in (("F", list(range(w0, w1 + 1)), {}), ("B", back, {}),
+                           ("L", list(range(w0, w1 + 1)), strafe(90)), ("R", list(range(w0, w1 + 1)), strafe(-90))):
+    made.append(bake(walk, frames, lean, "AN_Gekkou_GuardWalk" + name, pose_fn=guard_pose, carry=False))
+
+# YamatoComboA, cleaned up (hits 1-3 + sheath, as AN_Gekkou_YamatoCombo):
+# - frames 20-43 (hit 2 and the start of hit 3): the source spins the katana up to 175 deg inside the hand and lets the
+#   grip drift 16 cm off the palm; the sword is held rigidly instead (its blade path stays clear of the body)
+# - hit 2 turns the whole body 91 deg between frames 23 and 24: two in-between frames (slerped) spread that snap
+RIGID = range(20, 44)
+SNAP = 23                         # source frame the snap starts on
+INSERT = (1 / 3, 2 / 3)
+use(yamato)
+pose_at = {}
+for f in (SNAP, SNAP + 1):
+    sc.frame_set(f)
+    pose_at[f] = {pb.name: (pb.location.copy(), pb.rotation_quaternion.copy(), pb.scale.copy()) for pb in pbs}
+y0, y1 = int(yamato.frame_range[0]), int(yamato.frame_range[1])
+SRC_FRAMES = list(range(y0, SNAP + 1)) + [SNAP] * len(INSERT) + list(range(SNAP + 1, y1 + 1))
+INSERT_AT = {SNAP - y0 + 1 + k: t for k, t in enumerate(INSERT)}   # output index -> blend toward SNAP + 1
+
+def yamato_pose(i, n):
+    if i in INSERT_AT:
+        t = INSERT_AT[i]
+        for pb in pbs:
+            (l0, q0, s0), (l1, q1, s1) = pose_at[SNAP][pb.name], pose_at[SNAP + 1][pb.name]
+            if q0.dot(q1) < 0:
+                q1 = -q1
+            pb.location, pb.rotation_quaternion, pb.scale = l0.lerp(l1, t), q0.slerp(q1, t), s0.lerp(s1, t)
+        bpy.context.view_layer.update()
+    if SRC_FRAMES[i] in RIGID:
+        hold_katana()
+
+made.append(bake(yamato, SRC_FRAMES, {}, "AN_Gekkou_YamatoCombo", pose_fn=yamato_pose, carry=False))
+
+def grip_drift(act, frames):
+    use(act)
+    worst = 0.0
+    for f in frames:
+        sc.frame_set(f)
+        r = pbs["mixamorig:RightHand"].matrix.inverted() @ pbs["Katana"].matrix
+        worst = max(worst, math.degrees(GRIP.to_quaternion().rotation_difference(r.to_quaternion()).angle))
+    return worst
+use(next(a for a in made if a.name.endswith("AN_Gekkou_Guard")))
+sc.frame_set(1)
+g, t = ws("Katana_Bend"), arm.matrix_world @ pbs["Katana_Bend.002"].tail
+print(f"check Guard: blade {math.degrees(math.asin((t - g).normalized().z)):+.0f} deg up, "
+      f"guard {g.z - min(ws('mixamorig:LeftToeBase').z, ws('mixamorig:RightToeBase').z):.2f} m high, "
+      f"blade {(t - g).normalized().dot(body_axes()[0]):+.2f} forward")
+print(f"check YamatoCombo: katana turned in the hand over hits 2-3 at most {grip_drift(made[-1], range(20, 46)):.0f} deg "
+      f"(source {grip_drift(yamato, range(20, 44)):.0f} deg), {len(SRC_FRAMES)} frames")
+
 # self-checks: the scabbard keeps its place in the left hand; the roll turns over once and stays above the floor
 def scab_in_lhand(act, f):
     use(act); sc.frame_set(f)
     return pbs["mixamorig:LeftHand"].matrix.inverted() @ pbs["Scabbard"].matrix.translation
 err = max((scab_in_lhand(combo, f) - scab_in_lhand(made[1], f)).length * 0.01 for f in range(1, 25))
 print(f"check RunSlash scabbard vs KatanaCombo, relative to the left hand: max {err:.4f} m")
-roll = made[-1]
+roll = next(a for a in made if a.name.endswith("AN_Gekkou_Roll"))
 use(roll)
 BODY = [f"mixamorig:{b}" for b in ("Head", "Neck", "Spine2", "LeftHand", "RightHand", "LeftForeArm", "RightForeArm",
                                      "LeftLeg", "RightLeg", "LeftFoot", "RightFoot", "LeftToeBase", "RightToeBase")]
@@ -298,7 +436,7 @@ if CHECK:
     made.append(bake(run, list(range(r0, r1 + 1)), {}, "AN_Gekkou_Check"))
 
 for a in list(bpy.data.actions):
-    if a not in made:
+    if a not in made and a not in ACTS0:
         bpy.data.actions.remove(a)
 use(made[0])
 for o in bpy.context.view_layer.objects:

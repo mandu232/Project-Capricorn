@@ -1065,7 +1065,7 @@ public static class CyberCityBuilder
         player.AddComponent<CCRigidbodyPusher>();
         var respawn = player.AddComponent<CCPlayerRespawn>();
         player.AddComponent<CCPlayerHealth>(); // 100 HP, bar top-left
-        var controllerAsset = SetupPlayerAnimation(pc.walkSpeed, pc.sprintSpeed, pc.strafeSpeed);
+        var controllerAsset = SetupPlayerAnimation(pc.walkSpeed, pc.sprintSpeed, pc.strafeSpeed, pc.guardMoveSpeed);
         var model = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerModelPath);
         var vis = (GameObject)PrefabUtility.InstantiatePrefab(model, player.transform);
         vis.name = "GEKKOU";
@@ -1115,25 +1115,26 @@ public static class CyberCityBuilder
     // ---- player animation: GEKKOU_lowpoly_shared.fbx carries the Mixamo rig and the clips
     // Idle / Walk / Run / KatanaCombo / YamatoComboA (Blender takes "GEKKOU_Rig|AN_Gekkou_<name>").
     const string PlayerModelPath = "Assets/Models/GEKKOU/GEKKOU_lowpoly_shared.fbx";
-    // RunNinja (Run leaning forward) and RunSlash (forward-leaning horizontal cut), from Tools/Characters/gekkou_extra_anims.py
+    // RunNinja (Run leaning forward), RunSlash (forward-leaning horizontal cut), Guard (block), ... from Tools/Characters/gekkou_extra_anims.py
     const string PlayerExtraAnimPath = "Assets/Models/GEKKOU/GEKKOU_anims_extra.fbx";
     const string PlayerMatDir = "Assets/Materials/Gekkou";
     const string PlayerAnimDir = "Assets/Animation/GEKKOU";
     static readonly string[] PlayerLoopClips = { "Idle", "Walk", "Run", "RunNinja", "WalkBack", "StrafeLeft", "StrafeRight", "BackLeft", "BackRight",
-        "KendoIdle", "KendoWalkF", "KendoWalkB", "KendoWalkL", "KendoWalkR" };
+        "KendoIdle", "KendoWalkF", "KendoWalkB", "KendoWalkL", "KendoWalkR", "GuardWalkF", "GuardWalkB", "GuardWalkL", "GuardWalkR" };
     // index = AttackIndex: 0-2 the 3-hit combo, 3 the running slash (CCPlayerController picks it at a run)
     static readonly string[] PlayerAttackClips = { "Yamato1", "Yamato2", "Yamato3", "RunSlash" };
     const int PlayerComboHits = 3;
     // last Blender frame kept: KatanaCombo's cut follows through by frame 39, then it raises the sword overhead and holds
     // it there for ~2 s (ending the hit on that raise read as a wind-up that never comes down)
     static readonly Dictionary<string, int> PlayerClipEnd = new Dictionary<string, int> { { "KatanaCombo", 39 } };
-    // the block: KatanaCombo's frame 10 (blade held flat across the chest) as a still pose; not looped, so the
-    // state clamps on its last frame instead of snapping 10 -> 9 every cycle
-    const int GuardFrame = 10;
-    // YamatoComboA holds three separate cuts; each becomes its own hit (Blender frames, split inside the holds)
+    // the block ("Guard"): a still pose from gekkou_extra_anims.py (KatanaCombo's frame 10 with the blade turned across
+    // the chest); not looped, so the state clamps on its last frame
+    // the player's combo: YamatoCombo (gekkou_extra_anims.py: YamatoComboA with the katana held rigidly in the hand and
+    // hit 2's body snap spread, 2 frames longer from hit 2 on) holds three cuts, each its own hit (Blender frames, split
+    // inside the holds), then the sheathing up to the sword seated in the scabbard
     static readonly Dictionary<string, (string name, int first, int last)[]> PlayerClipSplit = new Dictionary<string, (string, int, int)[]>
     {
-        { "YamatoComboA", new[] { ("Yamato1", 1, 18), ("Yamato2", 18, 36), ("Yamato3", 36, 57), ("Sheath", 57, 89) } },
+        { "YamatoCombo", new[] { ("Yamato1", 1, 18), ("Yamato2", 18, 38), ("Yamato3", 38, 59), ("Sheath", 59, 81) } },
     };
     // enemies keep the longer cuts: their wind-up is what makes a blow readable and parryable
     static readonly Dictionary<string, (string name, int first, int last)[]> EnemyClipSplit = new Dictionary<string, (string, int, int)[]>
@@ -1153,9 +1154,6 @@ public static class CyberCityBuilder
         {
             c.name = ClipShortName(c.takeName);
             c.loopTime = System.Array.IndexOf(PlayerLoopClips, c.name) >= 0; // Blender loops end on a copy of frame 1, as Unity expects
-            if (c.name == "KatanaCombo")
-                clips.Add(new ModelImporterClipAnimation { name = "Guard", takeName = c.takeName, loopTime = false,
-                    firstFrame = c.firstFrame + GuardFrame - 1, lastFrame = c.firstFrame + GuardFrame });
             if (PlayerClipEnd.TryGetValue(c.name, out int end)) c.lastFrame = Mathf.Min(c.lastFrame, c.firstFrame + end - 1);
             if (!split.TryGetValue(c.name, out var parts)) { clips.Add(c); continue; }
             foreach (var (part, first, last) in parts)
@@ -1177,7 +1175,7 @@ public static class CyberCityBuilder
     // re-solved the arms but not the root-level Katana bone, so the sword left the hand, and it slid the feet),
     // points its materials at the Gekkou toon materials, and builds AC_Gekkou: a Speed blend tree
     // (Idle / Walk / Run, each played at the rate that keeps the planted foot still) plus two attack combos.
-    static RuntimeAnimatorController SetupPlayerAnimation(float walkSpeed, float runSpeed, float strafeSpeed)
+    static RuntimeAnimatorController SetupPlayerAnimation(float walkSpeed, float runSpeed, float strafeSpeed, float guardSpeed)
     {
         var imp = (ModelImporter)AssetImporter.GetAtPath(PlayerModelPath);
         if (imp == null) throw new System.Exception("CyberCityBuilder: missing " + PlayerModelPath);
@@ -1262,6 +1260,10 @@ public static class CyberCityBuilder
         for (int i = 4; i < ch.Length; i++) ch[i].timeScale = strafeSpeed / WalkClipSpeed;
         tree.children = ch;
         sm.defaultState = loco;
+        // the locomotion clips carry the katana in its scabbard: after a cut or a block, sheathe it (the combo take's
+        // chiburi + noto) instead of blending it back into the scabbard in 0.2 s. Wired up below, once every state exists.
+        var sheathe = sm.AddState("Sheath", new Vector3(560f, 0f, 0f));
+        sheathe.motion = Clip("Sheath");
 
         var attackStates = new UnityEditor.Animations.AnimatorState[PlayerAttackClips.Length];
         for (int i = 0; i < PlayerAttackClips.Length; i++)
@@ -1291,12 +1293,15 @@ public static class CyberCityBuilder
                 next.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Attack");
                 next.AddCondition(UnityEditor.Animations.AnimatorConditionMode.Equals, i + 1, "AttackIndex");
             }
-            // start blending out so the blend ends with the clip: no frozen last frame before locomotion picks up
-            var back = st.AddTransition(loco);
+            // start blending out so the blend ends with the clip: no frozen last frame before the sheathing picks up
+            var back = st.AddTransition(sheathe);
             back.hasExitTime = true;
             back.hasFixedDuration = true;
             back.duration = AttackExitBlend;
             back.exitTime = exit;
+            // CCPlayerController frees the player as soon as this blend starts: let the next state's roll / guard /
+            // attack / move transitions cut in instead of waiting 0.2 s (the body slid through a roll in the attack pose)
+            back.interruptionSource = UnityEditor.Animations.TransitionInterruptionSource.Destination;
         }
         // roll (Space): in-place clip, CCPlayerController moves the player
         ctrl.AddParameter("Roll", AnimatorControllerParameterType.Trigger);
@@ -1312,19 +1317,72 @@ public static class CyberCityBuilder
         rollOut.hasFixedDuration = true;
         rollOut.duration = 0.12f;
         rollOut.exitTime = Mathf.Clamp01(1f - 0.12f / roll.motion.averageDuration);
+        rollOut.interruptionSource = UnityEditor.Animations.TransitionInterruptionSource.Destination;
         // block (right mouse): held guard pose while "Guard" is on
         ctrl.AddParameter("Guard", AnimatorControllerParameterType.Bool);
         var guard = sm.AddState("Guard", new Vector3(300f, -240f, 0f));
-        guard.motion = Clip("Guard");
+        // still block, or stepping slowly in any direction while holding it (CCPlayerController.guardMoveSpeed): each
+        // guard-walk clip sits at the velocity it shows and plays at speed / its ground speed, so the feet don't skate
+        var guardMove = new UnityEditor.Animations.BlendTree
+        {
+            name = "GuardMove",
+            blendType = UnityEditor.Animations.BlendTreeType.FreeformDirectional2D,
+            blendParameter = "MoveX",
+            blendParameterY = "MoveZ",
+            hideFlags = HideFlags.HideInHierarchy,
+        };
+        AssetDatabase.AddObjectToAsset(guardMove, ctrl);
+        guardMove.AddChild(Clip("Guard"), Vector2.zero);
+        guardMove.AddChild(Clip("GuardWalkF"), new Vector2(0f, guardSpeed));
+        guardMove.AddChild(Clip("GuardWalkB"), new Vector2(0f, -guardSpeed));
+        guardMove.AddChild(Clip("GuardWalkL"), new Vector2(-guardSpeed, 0f));
+        guardMove.AddChild(Clip("GuardWalkR"), new Vector2(guardSpeed, 0f));
+        var gch = guardMove.children;
+        for (int i = 1; i < gch.Length; i++) gch[i].timeScale = guardSpeed / WalkClipSpeed;
+        guardMove.children = gch;
+        guard.motion = guardMove;
         guard.tag = "Guard";
         var guardIn = loco.AddTransition(guard);
         guardIn.hasExitTime = false;
         guardIn.duration = 0.08f;
         guardIn.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Guard");
-        var guardOut = guard.AddTransition(loco);
+        // Space while guarding rolls at once, not after the guard has blended back to Locomotion (listed first: the
+        // roll also drops "Guard", and the first transition whose conditions hold wins)
+        var guardRoll = guard.AddTransition(roll);
+        guardRoll.hasExitTime = false;
+        guardRoll.duration = 0.05f;
+        guardRoll.AddCondition(UnityEditor.Animations.AnimatorConditionMode.If, 0f, "Roll");
+        var guardOut = guard.AddTransition(sheathe);
         guardOut.hasExitTime = false;
         guardOut.duration = 0.12f;
         guardOut.AddCondition(UnityEditor.Animations.AnimatorConditionMode.IfNot, 0f, "Guard");
+        guardOut.interruptionSource = UnityEditor.Animations.TransitionInterruptionSource.Destination;
+
+        // sheathing: the player is free during it (no tag), so it takes every action Locomotion takes (same transitions,
+        // listed in the same order), gives way to Locomotion as soon as the body moves (an in-place clip under a moving
+        // body would skate), and otherwise ends seated in the scabbard, matching the idle
+        foreach (var t in loco.transitions)
+        {
+            var c = sheathe.AddTransition(t.destinationState);
+            c.hasExitTime = false;
+            c.duration = t.duration;
+            c.conditions = t.conditions;
+        }
+        const float MoveStart = 0.5f; // m/s of damped local velocity
+        foreach (var (param, mode) in new[] { ("MoveZ", UnityEditor.Animations.AnimatorConditionMode.Greater), ("MoveZ", UnityEditor.Animations.AnimatorConditionMode.Less),
+                                              ("MoveX", UnityEditor.Animations.AnimatorConditionMode.Greater), ("MoveX", UnityEditor.Animations.AnimatorConditionMode.Less) })
+        {
+            var leave = sheathe.AddTransition(loco);
+            leave.hasExitTime = false;
+            leave.duration = 0.15f;
+            leave.AddCondition(mode, mode == UnityEditor.Animations.AnimatorConditionMode.Greater ? MoveStart : -MoveStart, param);
+        }
+        var seated = sheathe.AddTransition(loco);
+        seated.hasExitTime = true;
+        seated.hasFixedDuration = true;
+        seated.duration = AttackExitBlend;
+        seated.exitTime = Mathf.Clamp01(1f - AttackExitBlend / sheathe.motion.averageDuration);
+        seated.interruptionSource = UnityEditor.Animations.TransitionInterruptionSource.Destination;
 
         EditorUtility.SetDirty(ctrl);
         AssetDatabase.SaveAssets();
