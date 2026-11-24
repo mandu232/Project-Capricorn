@@ -121,3 +121,4 @@ AGENTS.override.md.meta
 # Codex-generated diagnostic capture from GEKKOU setup
 /Assets/Logs/Gekkou-after.png
 /Assets/Logs/Gekkou-after.png.meta
+__pycache__/
