@@ -54,7 +54,7 @@ public class CCEnemyAI : MonoBehaviour
     public float staggerFriction = 9f;
     [Header("Ground rune (ranged)")]
     public bool canCast;
-    public float castRange = 22f;
+    public float castRange = 12f;
     [Tooltip("Normalized time of the cast clip (the controller's Cast state, else combo hit 0) at which the weapon strikes the floor.")]
     public float castImpactTime = 0.71f;
     public Vector2 castCooldown = new Vector2(3.5f, 5.5f);

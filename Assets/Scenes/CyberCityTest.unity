@@ -7115,7 +7115,7 @@ MonoBehaviour:
   knockbackScale: 1
   staggerFriction: 9
   canCast: 1
-  castRange: 22
+  castRange: 12
   castImpactTime: 0.4375
   castCooldown: {x: 3.5, y: 5.5}
   runeRadius: 2.2
@@ -72042,7 +72042,7 @@ MonoBehaviour:
   knockbackScale: 1
   staggerFriction: 9
   canCast: 1
-  castRange: 22
+  castRange: 12
   castImpactTime: 0.4375
   castCooldown: {x: 3.5, y: 5.5}
   runeRadius: 2.2
@@ -87215,6 +87215,10 @@ MonoBehaviour:
   minStroke: 40
   flashTime: 0.5
   burstTime: 0.3
+  damagePerCut: 50
+  survivorKnockback: 14
+  survivorStun: 2.5
+  survivorFriction: 25
   cutPush: 4
   lastHitStop: 0.22
   lastShake: 5
