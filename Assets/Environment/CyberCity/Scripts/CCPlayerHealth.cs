@@ -1,4 +1,4 @@
-using System.Collections;
+﻿using System.Collections;
 using UnityEngine;
 
 // The player's health (maxHealth, 100 by default) and its bar in the top-left corner. Damage also knocks the player
@@ -32,7 +32,7 @@ public class CCPlayerHealth : MonoBehaviour
     // amount of health lost; push (m/s, horizontal) and stun (s) as CCPlayerController.Stagger
     public void Damage(float amount, Vector3 push, float stun)
     {
-        if (Dead) return;
+        if (Dead || controller.Executing) return; // blade mode / execution: untouchable (rune blasts included)
         Current = Mathf.Max(0f, Current - amount);
         flash = 1f;
         controller.Stagger(push, Dead ? respawnDelay : stun);

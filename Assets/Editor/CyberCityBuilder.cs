@@ -1080,7 +1080,7 @@ public static class CyberCityBuilder
         AddPlayerSprings(vis);
         var cutter = player.AddComponent<CCKatanaCutter>(); // swings slice CCSliceable props and enemies
         cutter.animator = anim;
-        player.AddComponent<CCExecution>(); // perfect guard -> slow motion -> attack executes
+        player.AddComponent<CCExecution>(); // perfect guard -> slow motion: draw cuts with the mouse -> they are performed
         foreach (var t in vis.GetComponentsInChildren<Transform>(true))
         {
             if (t.name == "Katana_Handle") cutter.bladeBase = t;
@@ -1376,6 +1376,25 @@ public static class CyberCityBuilder
         executeOut.duration = AttackExitBlend;
         executeOut.exitTime = Mathf.Clamp01(1f - AttackExitBlend / execute.motion.averageDuration);
         executeOut.interruptionSource = UnityEditor.Animations.TransitionInterruptionSource.Destination;
+
+        // blade mode (CCExecution crossfades into these by name): the held coil while the cuts are drawn, then one fast
+        // cut per drawn stroke (BladeSlash0-7: 8 directions), the last one blending out into the sheathe
+        var bladeReady = sm.AddState("BladeReady", new Vector3(550f, -360f, 0f));
+        bladeReady.motion = Clip("BladeReady");
+        bladeReady.tag = "Execute";
+        for (int k = 0; k < 8; k++)
+        {
+            var slash = sm.AddState("BladeSlash" + k, new Vector3(550f, -300f + 60f * k, 0f));
+            slash.motion = Clip("BladeSlash" + k);
+            slash.tag = "Execute";
+            slash.speed = 1.6f; // CCExecution.SlashSeconds assumes this
+            var slashOut = slash.AddTransition(sheathe);
+            slashOut.hasExitTime = true;
+            slashOut.hasFixedDuration = true;
+            slashOut.duration = 0.1f;
+            slashOut.exitTime = 0.9f;
+            slashOut.interruptionSource = UnityEditor.Animations.TransitionInterruptionSource.Destination;
+        }
 
         // sheathing: the player is free during it (no tag), so it takes every action Locomotion takes (same transitions,
         // listed in the same order), gives way to Locomotion as soon as the body moves (an in-place clip under a moving

@@ -41,6 +41,19 @@ public class CCThirdPersonCamera : MonoBehaviour
     public float shakeDecay = 14f;
 
     public Transform LockTarget { get; private set; }
+    // the mouse draws cuts instead (CCExecution blade mode): the view holds still
+    public bool FreezeLook { get; set; }
+    // blade mode: the view moves in over the player's right shoulder, looking at ShoulderFocus (the enemy's chest)
+    public bool Shoulder { get; set; }
+    public Vector3 ShoulderFocus { get; set; }
+    [Tooltip("Over-the-shoulder view (blade mode): right of, above and ahead (-: behind) of the player's feet (m).")]
+    public Vector3 shoulderOffset = new Vector3(0.75f, 1.7f, -1.7f);
+    [Tooltip("Real seconds the view takes to move to / from the shoulder.")]
+    public float shoulderBlendTime = 0.2f;
+    [Tooltip("Field of view over the shoulder: narrower, so the enemy fills more of the view.")]
+    public float shoulderFov = 42f;
+    float shoulderBlend, baseFov = -1f;
+    Camera viewCam;
 
     float shakeAmp, shakeAge, kickDecay = 14f;
     Vector3 shakeDir;
@@ -172,7 +185,7 @@ public class CCThirdPersonCamera : MonoBehaviour
             float flat = new Vector2(to.x, to.z).magnitude;
             aimPitch = Mathf.Clamp(-Mathf.Atan2(to.y, flat) * Mathf.Rad2Deg + lockPitch, minPitch, maxPitch);
         }
-        else
+        else if (!FreezeLook)
         {
             Vector2 delta = look.ReadValue<Vector2>();
             bool mouse = look.activeControl != null && look.activeControl.device is Mouse;
@@ -189,7 +202,24 @@ public class CCThirdPersonCamera : MonoBehaviour
         if (Physics.SphereCast(pivot, collisionRadius, back, out RaycastHit hit, distance, collisionMask, QueryTriggerInteraction.Ignore))
             wantDist = Mathf.Max(0.6f, hit.distance);
         currentDistance = wantDist < currentDistance ? wantDist : Mathf.Lerp(currentDistance, wantDist, 6f * dt);
-        transform.SetPositionAndRotation(pivot + back * currentDistance, rot * ShakeRotation(rot));
+        Vector3 pos = pivot + back * currentDistance;
+        Quaternion view = rot;
+        shoulderBlend = Mathf.MoveTowards(shoulderBlend, Shoulder ? 1f : 0f, Time.unscaledDeltaTime / shoulderBlendTime);
+        if (shoulderBlend > 0f)
+        {
+            Vector3 to = Vector3.ProjectOnPlane(ShoulderFocus - target.position, Vector3.up);
+            Vector3 fwd = to.sqrMagnitude > 1e-4f ? to.normalized : target.forward;
+            Vector3 at = target.position + Vector3.Cross(Vector3.up, fwd) * shoulderOffset.x + Vector3.up * shoulderOffset.y + fwd * shoulderOffset.z;
+            Vector3 head = target.position + Vector3.up * shoulderOffset.y, off = at - head; // pulled in off walls, like the orbit
+            if (Physics.SphereCast(head, collisionRadius, off.normalized, out RaycastHit wall, off.magnitude, collisionMask, QueryTriggerInteraction.Ignore))
+                at = head + off.normalized * Mathf.Max(0.2f, wall.distance);
+            float k = Mathf.SmoothStep(0f, 1f, shoulderBlend);
+            pos = Vector3.Lerp(pos, at, k);
+            view = Quaternion.Slerp(rot, Quaternion.LookRotation(ShoulderFocus - at), k);
+        }
+        if (viewCam == null) { viewCam = GetComponent<Camera>(); if (viewCam != null) baseFov = viewCam.fieldOfView; }
+        if (viewCam != null) viewCam.fieldOfView = Mathf.Lerp(baseFov, shoulderFov, Mathf.SmoothStep(0f, 1f, shoulderBlend));
+        transform.SetPositionAndRotation(pos, view * ShakeRotation(view));
 
         if (marker != null)
         {
