@@ -21,7 +21,9 @@ using UnityEngine.Rendering.Universal;
 //   Finale - when the time is up: the player sheathes the sword while the lines flash, then time snaps back, every
 //            cut lands at once (each the plane its line drew through the view) and the enemy falls apart, the lines
 //            burst with red neon sparks, the colour comes back and the camera returns. No cut drawn: one horizontal
-//            swing first.
+//            swing first. The finale deals damagePerCut per line; an enemy with more health left than that doesn't
+//            fall apart: the lines are carved into it as glowing wounds (CCWound), it takes the damage and is thrown
+//            far back, stunned.
 // Missing the window just leaves the enemy stunned.
 [RequireComponent(typeof(CCPlayerController))]
 [DefaultExecutionOrder(1200)] // LateUpdate after the camera's, so the trails sit on the frame's view
@@ -51,6 +53,11 @@ public class CCExecution : MonoBehaviour
     public float minStroke = 40f;
     [Tooltip("Finale: real seconds the lines flash (the sword going back into its sheath), then of their burst.")]
     public float flashTime = 0.5f, burstTime = 0.3f;
+    [Tooltip("Damage the finale deals per line drawn (so more, faster cuts hit harder). An enemy with more health left than that survives: wounded along the lines (CCWound), thrown back (m/s) and stunned (game s).")]
+    public float damagePerCut = 50f;
+    public float survivorKnockback = 12f, survivorStun = 2.5f;
+    [Tooltip("Friction (m/s^2) the survivor's slide stops with: a sharp shove that grinds to a halt.")]
+    public float survivorFriction = 25f;
     public float cutPush = 4f;
     public float lastHitStop = 0.22f, lastShake = 5f;
     [Tooltip("Finale: the kick each flash of the lines gives the view (degrees).")]
@@ -311,19 +318,36 @@ public class CCExecution : MonoBehaviour
     {
         burstAt = Time.unscaledTime;
         Vector3 sweep = transform.right, normal = Vector3.up;
-        if (target != null) target.enabled = false; // out of the fight
-        if (whole != null) pieces.Add(whole);
+        var cuts = new List<(Vector3 point, Vector3 normal, Vector3 eye)>();
         foreach (var s in strokes)
         {
             sweep = (s.wb - s.wa).normalized;
             Vector3 point = (s.wa + s.wb) * 0.5f;
             normal = Vector3.Cross(sweep, point - s.eye).normalized;
-            foreach (var p in pieces.ToArray())
-                if (p != null && p.Slice(point, normal, Vector3.zero, pieces)) pieces.Remove(p);
+            cuts.Add((point, normal, s.eye));
         }
-        // every line missed: the last one still goes through the body's middle
-        if (whole != null && pieces.Contains(whole) && whole.Slice(centre, normal, Vector3.zero, pieces)) pieces.Remove(whole);
-        ReleasePieces(sweep * cutPush);
+        float damage = damagePerCut * strokes.Count;
+        if (target != null && target.Health > damage) // its health now, not its maximum: a worn-down tough enemy dies
+        {
+            // too tough to die of it: the lines are carved into it as glowing wounds, it takes the damage and is
+            // thrown far back, stunned
+            CCWound.Carve(target.gameObject, cuts, neon != null ? neon.shader : null, neon != null ? neon.mainTexture : null);
+            Vector3 away = CCCombat.Flat(target.transform.position - transform.position);
+            away = away.sqrMagnitude > 1e-4f ? away.normalized : transform.forward;
+            target.TakeHit(damage, Vector3.zero);
+            target.Stagger(away * survivorKnockback, survivorStun, survivorFriction);
+        }
+        else
+        {
+            if (target != null) target.enabled = false; // out of the fight
+            if (whole != null) pieces.Add(whole);
+            foreach (var (point, n, _) in cuts)
+                foreach (var p in pieces.ToArray())
+                    if (p != null && p.Slice(point, n, Vector3.zero, pieces)) pieces.Remove(p);
+            // every line missed: the last one still goes through the body's middle
+            if (whole != null && pieces.Contains(whole) && whole.Slice(centre, normal, Vector3.zero, pieces)) pieces.Remove(whole);
+            ReleasePieces(sweep * cutPush);
+        }
         target = null;
 
         BaseTimeScale = 1f;

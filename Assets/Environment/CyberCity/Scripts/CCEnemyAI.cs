@@ -110,6 +110,7 @@ public class CCEnemyAI : MonoBehaviour
     CharacterController controller;
     CCEnemySpawn spawn;
     Vector3 velocity;
+    float slideFriction = 9f; // this stagger's (Stagger)
     float verticalVelocity, timer, tipSpeed, attackClock, parryCd;
     int chainLeft, nextIndex, attackState, swing, queuedFrom;
     bool attacking, swingSpent, queued, primed, castFired, lunged, counter, sawPlayerSwing;
@@ -285,7 +286,7 @@ public class CCEnemyAI : MonoBehaviour
 
             case State.Stagger:
                 timer -= dt;
-                velocity = Vector3.MoveTowards(velocity, Vector3.zero, staggerFriction * dt);
+                velocity = Vector3.MoveTowards(velocity, Vector3.zero, slideFriction * dt);
                 if (timer <= 0f) { Current = State.Recover; timer = 0.35f; }
                 break;
         }
@@ -374,8 +375,9 @@ public class CCEnemyAI : MonoBehaviour
         timer = rest;
     }
 
-    // knocked back by a clash or a hit: pushed (m/s, horizontal, then knockbackScale), stunned for seconds
-    public void Stagger(Vector3 push, float seconds)
+    // knocked back by a clash or a hit: pushed (m/s, horizontal, then knockbackScale), stunned for seconds; friction
+    // (m/s^2) the slide stops with, staggerFriction unless given
+    public void Stagger(Vector3 push, float seconds, float friction = -1f)
     {
         push.y = 0f;
         CCCombat.ReleaseSlot(this);
@@ -387,6 +389,7 @@ public class CCEnemyAI : MonoBehaviour
         Current = State.Stagger;
         timer = seconds;
         velocity = push * knockbackScale;
+        slideFriction = friction > 0f ? friction : staggerFriction;
         animator.ResetTrigger(AttackId);
         animator.CrossFadeInFixedTime("Locomotion", 0.1f);
         if (staggerPose != null) staggerPose.Play(push, timer);

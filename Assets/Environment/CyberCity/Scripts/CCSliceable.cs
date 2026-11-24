@@ -36,7 +36,7 @@ public class CCSliceable : MonoBehaviour
         var parts = new List<(Mesh mesh, Matrix4x4 place, Material[] mats, int layer)>();
         foreach (var r in GetComponentsInChildren<Renderer>())
         {
-            if (!r.enabled || !r.gameObject.activeInHierarchy) continue;
+            if (!r.enabled || !r.gameObject.activeInHierarchy || r.GetComponent<CCWound>() != null) continue; // a glowing gash isn't body
             if (r is SkinnedMeshRenderer smr)
             {
                 var baked = new Mesh();
