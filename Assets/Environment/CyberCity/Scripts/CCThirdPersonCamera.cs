@@ -47,12 +47,17 @@ public class CCThirdPersonCamera : MonoBehaviour
     public bool Shoulder { get; set; }
     public Vector3 ShoulderFocus { get; set; }
     [Tooltip("Over-the-shoulder view (blade mode): right of, above and ahead (-: behind) of the player's feet (m).")]
-    public Vector3 shoulderOffset = new Vector3(0.75f, 1.7f, -1.7f);
-    [Tooltip("Real seconds the view takes to move to / from the shoulder.")]
-    public float shoulderBlendTime = 0.2f;
+    public Vector3 shoulderOffset = new Vector3(1.0f, 1.75f, -2.2f);
+    [Tooltip("Real seconds of the move to the shoulder: the view first pulls back and widens (shoulderPull), then rushes in.")]
+    public float shoulderEnterTime = 0.55f;
+    [Tooltip("Real seconds the view takes to go back from the shoulder.")]
+    public float shoulderExitTime = 0.45f;
     [Tooltip("Field of view over the shoulder: narrower, so the enemy fills more of the view.")]
-    public float shoulderFov = 42f;
+    public float shoulderFov = 32f;
+    [Tooltip("The entry's pull-back: metres back along the view, degrees of extra field of view, at its widest.")]
+    public Vector2 shoulderPull = new Vector2(1.6f, 14f);
     float shoulderBlend, baseFov = -1f;
+    bool shoulderEntering;
     Camera viewCam;
 
     float shakeAmp, shakeAge, kickDecay = 14f;
@@ -204,7 +209,13 @@ public class CCThirdPersonCamera : MonoBehaviour
         currentDistance = wantDist < currentDistance ? wantDist : Mathf.Lerp(currentDistance, wantDist, 6f * dt);
         Vector3 pos = pivot + back * currentDistance;
         Quaternion view = rot;
-        shoulderBlend = Mathf.MoveTowards(shoulderBlend, Shoulder ? 1f : 0f, Time.unscaledDeltaTime / shoulderBlendTime);
+        if (Shoulder && shoulderBlend <= 0f) shoulderEntering = true;
+        if (!Shoulder) shoulderEntering = false;
+        shoulderBlend = Mathf.MoveTowards(shoulderBlend, Shoulder ? 1f : 0f, Time.unscaledDeltaTime / (Shoulder ? shoulderEnterTime : shoulderExitTime));
+        // entering: the first 40% pulls back (k stays 0), the rest rushes in to the shoulder while the pull lets go
+        const float PullPart = 0.4f;
+        float k = shoulderEntering ? Mathf.SmoothStep(0f, 1f, (shoulderBlend - PullPart) / (1f - PullPart)) : Mathf.SmoothStep(0f, 1f, shoulderBlend);
+        float pull = !shoulderEntering ? 0f : shoulderBlend < PullPart ? Mathf.SmoothStep(0f, 1f, shoulderBlend / PullPart) : 1f - k;
         if (shoulderBlend > 0f)
         {
             Vector3 to = Vector3.ProjectOnPlane(ShoulderFocus - target.position, Vector3.up);
@@ -213,12 +224,19 @@ public class CCThirdPersonCamera : MonoBehaviour
             Vector3 head = target.position + Vector3.up * shoulderOffset.y, off = at - head; // pulled in off walls, like the orbit
             if (Physics.SphereCast(head, collisionRadius, off.normalized, out RaycastHit wall, off.magnitude, collisionMask, QueryTriggerInteraction.Ignore))
                 at = head + off.normalized * Mathf.Max(0.2f, wall.distance);
-            float k = Mathf.SmoothStep(0f, 1f, shoulderBlend);
             pos = Vector3.Lerp(pos, at, k);
             view = Quaternion.Slerp(rot, Quaternion.LookRotation(ShoulderFocus - at), k);
+            if (pull > 0f) // back along the view, stopping short of a wall
+            {
+                Vector3 away = view * Vector3.back;
+                float d = shoulderPull.x * pull;
+                if (Physics.SphereCast(pos, collisionRadius, away, out RaycastHit behind, d, collisionMask, QueryTriggerInteraction.Ignore))
+                    d = behind.distance;
+                pos += away * d;
+            }
         }
         if (viewCam == null) { viewCam = GetComponent<Camera>(); if (viewCam != null) baseFov = viewCam.fieldOfView; }
-        if (viewCam != null) viewCam.fieldOfView = Mathf.Lerp(baseFov, shoulderFov, Mathf.SmoothStep(0f, 1f, shoulderBlend));
+        if (viewCam != null) viewCam.fieldOfView = Mathf.Lerp(baseFov, shoulderFov, k) + shoulderPull.y * pull;
         transform.SetPositionAndRotation(pos, view * ShakeRotation(view));
 
         if (marker != null)

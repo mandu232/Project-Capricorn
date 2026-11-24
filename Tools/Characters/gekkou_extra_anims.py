@@ -388,9 +388,9 @@ EXEC_KEYS = [
 ]
 EXEC_FRAMES = EXEC_KEYS[-1][0]
 
-def exec_params(f):
+def exec_params(f, ks=None):
     """Catmull-Rom through the keys (velocity carries through the swing instead of stopping at every key)."""
-    ks = EXEC_KEYS
+    ks = ks or EXEC_KEYS
     i = max(k for k in range(len(ks) - 1) if ks[k][0] <= f) if f < ks[-1][0] else len(ks) - 2
     (f1, p1), (f2, p2) = ks[i], ks[i + 1]
     p0 = ks[i - 1][1] if i > 0 else p1
@@ -426,8 +426,8 @@ def turn_world(bone, R):
     pb.matrix = Matrix.Translation(a) @ (W3.inverted() @ R @ W3).to_4x4() @ Matrix.Translation(-a) @ pb.matrix
     bpy.context.view_layer.update()
 
-def exec_pose(i, n):
-    (hy, sy, lean, drop, fwd, lff, lfl, lfz, lfy, rff, rfl, rfz, rfy, phi, r, h, by, bp) = exec_params(i + 1)
+def exec_pose(i, n, keys=None):
+    (hy, sy, lean, drop, fwd, lff, lfl, lfz, lfy, rff, rfl, rfz, rfy, phi, r, h, by, bp) = exec_params(i + 1, keys)
     # hips: turned, sunk and carried forward (everything above and the legs follow; the feet are put back below)
     hb = pbs["mixamorig:Hips"]
     hp = ws("mixamorig:Hips")
@@ -487,19 +487,26 @@ execute_check(made[-1])
 
 # ---- blade mode (CCExecution): after a perfect guard the player draws cuts with the mouse during the slow motion, then
 # performs them one after another.
-#   AN_Gekkou_BladeReady    - the execution's coil (its frame 7) held: hips and shoulders wound right, sword drawn back
+#   AN_Gekkou_BladeReady    - the entry into blade mode: a drop into a deep iai stance, its last frame held (READY_KEYS)
 #   AN_Gekkou_BladeSlash0-7 - a fast cut in one of 8 directions across the plane facing the target, k * 45 deg
 #                            counter-clockwise from the character's right (0 right, 2 up, 4 left, 6 down): the hand
 #                            crosses the chest along the stroke while the blade sweeps from trailing to past it, edge
 #                            leading; the shoulders turn with it. Straight ahead (impact) on SLASH_IMPACT.
-def ready_pose(i, n):
-    # the blade angled down behind the right hip (not level at shoulder height: the blade-mode camera looks over that
-    # shoulder)
-    exec_pose(6, n)
-    blade = yaw(-150) @ (X_F * math.cos(math.radians(-50)) + X_U * math.sin(math.radians(-50)))
-    point_katana(blade, X_U.cross(blade))
-
-made.append(bake(idle, [1, 1], {}, "AN_Gekkou_BladeReady", pose_fn=ready_pose, carry=False))
+# entering blade mode (non-looping: Unity holds its last frame while the cuts are drawn), the whole body in it: from the
+# guard, a small rise as the sword is pulled back, then a drop into a deep, wide iai stance - front (left) foot thrust
+# forward, back foot planted far behind, hips sunk and wound right, the shoulders wound further, the body leaning in -
+# overshooting a little lower before settling. The blade ends angled down behind the right hip (the blade-mode camera
+# looks over the right shoulder). Same key layout as EXEC_KEYS.
+READY_KEYS = [
+    #  f   hips yaw, spine yaw, lean, drop,  fwd | left foot f, l, lift, yaw | right foot f, l, lift, yaw | hand phi, r, h | blade yaw, pitch
+    (1,  (0,    0,   0, 0.00,  0.00,   0.00, 0.00, 0.00,  0,  0.00,  0.00, 0.00,   0,  -47, 0.66, 1.28,   82,  34)),
+    (4,  (-18, -22, -5, -0.02, -0.04,  0.04, 0.00, 0.08,  5, -0.06, -0.02, 0.00,  -8, -100, 0.50, 1.32, -90,  35)),
+    (7,  (-42, -40, 16, 0.32,  0.06,   0.48, 0.10, 0.00, 22, -0.38, -0.12, 0.00, -35, -140, 0.46, 0.98, -150, -40)),
+    (10, (-38, -36, 13, 0.27,  0.05,   0.48, 0.10, 0.00, 22, -0.38, -0.12, 0.00, -35, -136, 0.47, 1.02, -150, -45)),
+    (12, (-38, -36, 13, 0.27,  0.05,   0.48, 0.10, 0.00, 22, -0.38, -0.12, 0.00, -35, -136, 0.47, 1.02, -150, -45)),
+]
+made.append(bake(idle, [1] * READY_KEYS[-1][0], {}, "AN_Gekkou_BladeReady",
+                 pose_fn=lambda i, n: exec_pose(i, n, READY_KEYS), carry=False))
 SLASH_P = [0.0, 0.04, 0.22, 0.5, 0.78, 0.95, 1.0, 1.0]   # sweep progress per frame
 SLASH_IMPACT = 4
 
