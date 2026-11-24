@@ -27,14 +27,16 @@ public class CCSliceable : MonoBehaviour
     // fresh pieces sit out the rest of the swing that made them
     public bool CanCut => enabled && Time.time - bornAt > 0.25f;
 
-    public bool Slice(Vector3 point, Vector3 normal, Vector3 push)
+    // hold (enemies only): the pieces stay put, kinematic and sliceable, and are added to the list, so a chain of cuts
+    // (CCExecution) can keep cutting them; Release() then drops them
+    public bool Slice(Vector3 point, Vector3 normal, Vector3 push, List<CCSliceable> hold = null)
     {
         var plane = new Plane(normal, point);
         // what to cut: baked skinned meshes (placed without scale: BakeMesh already applies it) and plain meshes
         var parts = new List<(Mesh mesh, Matrix4x4 place, Material[] mats, int layer)>();
         foreach (var r in GetComponentsInChildren<Renderer>())
         {
-            if (!r.enabled || !r.gameObject.activeInHierarchy) continue;
+            if (!r.enabled || !r.gameObject.activeInHierarchy || r.GetComponent<CCWound>() != null) continue; // a glowing gash isn't body
             if (r is SkinnedMeshRenderer smr)
             {
                 var baked = new Mesh();
@@ -64,11 +66,30 @@ public class CCSliceable : MonoBehaviour
         bool explodes = kind == Kind.Prop && TryGetComponent<CCBreakable>(out var br) && br.explosive;
         Vector3 centre = body != null ? body.worldCenterOfMass : transform.position;
         if (kind == Kind.Prop) SpawnPropHalves(halves, body, inherit, normal, push, explodes);
-        else SpawnEnemyPieces(halves, inherit, normal, push);
+        else SpawnEnemyPieces(halves, inherit, normal, push, hold);
         // the halves were thrown directly above (their colliders aren't in the physics scene yet); the blast pushes the rest
         if (explodes) CCExplosion.Spawn(centre, dustMaterial, blastRadius, blastForce);
         Destroy(gameObject);
         return true;
+    }
+
+    // a held piece (Slice with hold) falls apart: physics on, pushed off the last cut, then crumbles
+    public void Release(Vector3 push)
+    {
+        var rb = GetComponent<Rigidbody>();
+        if (rb != null)
+        {
+            rb.isKinematic = false;
+            rb.mass = 4f;
+            rb.linearDamping = 0.5f;
+            rb.angularDamping = 0.8f;
+            rb.linearVelocity = push * 0.3f + Random.insideUnitSphere * separation * 0.6f;
+            rb.angularVelocity = Random.insideUnitSphere * 2f;
+        }
+        var d = gameObject.AddComponent<CCDissolve>();
+        d.dust = dustMaterial;
+        d.delay = Random.Range(0.35f, 0.6f);
+        Destroy(this);
     }
 
     Material[] WithCut(Material[] mats, int subMeshes)
@@ -133,12 +154,24 @@ public class CCSliceable : MonoBehaviour
         }
     }
 
-    void SpawnEnemyPieces(List<(Mesh mesh, Matrix4x4 place, Material[] mats, int layer, float side)> halves, Vector3 inherit, Vector3 normal, Vector3 push)
+    void SpawnEnemyPieces(List<(Mesh mesh, Matrix4x4 place, Material[] mats, int layer, float side)> halves, Vector3 inherit, Vector3 normal, Vector3 push, List<CCSliceable> hold)
     {
         foreach (var h in halves)
         {
             var p = Piece(name + "_piece", h.mesh, h.place, h.mats, h.layer, null);
             var rb = p.AddComponent<Rigidbody>();
+            if (hold != null)
+            {
+                rb.isKinematic = true;
+                p.transform.position += normal * (h.side * 0.03f); // a hairline gap shows the glowing cut
+                var s = p.AddComponent<CCSliceable>();
+                s.kind = Kind.Enemy;
+                s.cutMaterial = cutMaterial;
+                s.dustMaterial = dustMaterial;
+                s.separation = separation;
+                hold.Add(s);
+                continue;
+            }
             rb.mass = 4f;
             rb.linearDamping = 0.5f;
             rb.angularDamping = 0.8f;

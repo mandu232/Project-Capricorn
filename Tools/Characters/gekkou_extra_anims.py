@@ -388,9 +388,9 @@ EXEC_KEYS = [
 ]
 EXEC_FRAMES = EXEC_KEYS[-1][0]
 
-def exec_params(f):
+def exec_params(f, ks=None):
     """Catmull-Rom through the keys (velocity carries through the swing instead of stopping at every key)."""
-    ks = EXEC_KEYS
+    ks = ks or EXEC_KEYS
     i = max(k for k in range(len(ks) - 1) if ks[k][0] <= f) if f < ks[-1][0] else len(ks) - 2
     (f1, p1), (f2, p2) = ks[i], ks[i + 1]
     p0 = ks[i - 1][1] if i > 0 else p1
@@ -426,8 +426,8 @@ def turn_world(bone, R):
     pb.matrix = Matrix.Translation(a) @ (W3.inverted() @ R @ W3).to_4x4() @ Matrix.Translation(-a) @ pb.matrix
     bpy.context.view_layer.update()
 
-def exec_pose(i, n):
-    (hy, sy, lean, drop, fwd, lff, lfl, lfz, lfy, rff, rfl, rfz, rfy, phi, r, h, by, bp) = exec_params(i + 1)
+def exec_pose(i, n, keys=None):
+    (hy, sy, lean, drop, fwd, lff, lfl, lfz, lfy, rff, rfl, rfz, rfy, phi, r, h, by, bp) = exec_params(i + 1, keys)
     # hips: turned, sunk and carried forward (everything above and the legs follow; the feet are put back below)
     hb = pbs["mixamorig:Hips"]
     hp = ws("mixamorig:Hips")
@@ -484,6 +484,53 @@ def execute_check(act):
           f"{(g + t).z / 2 - X_FLOOR:.2f} m high, tip up to {speed:.0f} m/s; planted feet slide L {slide['Left'] * 100:.1f} cm "
           f"R {slide['Right'] * 100:.1f} cm; blade keeps {clear:.2f} m off the spine")
 execute_check(made[-1])
+
+# ---- blade mode (CCExecution): after a perfect guard the player draws cuts with the mouse during the slow motion, then
+# performs them one after another.
+#   AN_Gekkou_BladeReady    - the entry into blade mode: a drop into a deep iai stance, its last frame held (READY_KEYS)
+#   AN_Gekkou_BladeSlash0-7 - a fast cut in one of 8 directions across the plane facing the target, k * 45 deg
+#                            counter-clockwise from the character's right (0 right, 2 up, 4 left, 6 down): the hand
+#                            crosses the chest along the stroke while the blade sweeps from trailing to past it, edge
+#                            leading; the shoulders turn with it. Straight ahead (impact) on SLASH_IMPACT.
+# entering blade mode (non-looping: Unity holds its last frame while the cuts are drawn), the whole body in it: from the
+# guard, a small rise as the sword is pulled back, then a drop into a deep, wide iai stance - front (left) foot thrust
+# forward, back foot planted far behind, hips sunk and wound right, the shoulders wound further, the body leaning in -
+# overshooting a little lower before settling. The blade ends angled down behind the right hip (the blade-mode camera
+# looks over the right shoulder). Same key layout as EXEC_KEYS.
+READY_KEYS = [
+    #  f   hips yaw, spine yaw, lean, drop,  fwd | left foot f, l, lift, yaw | right foot f, l, lift, yaw | hand phi, r, h | blade yaw, pitch
+    (1,  (0,    0,   0, 0.00,  0.00,   0.00, 0.00, 0.00,  0,  0.00,  0.00, 0.00,   0,  -47, 0.66, 1.28,   82,  34)),
+    (4,  (-18, -22, -5, -0.02, -0.04,  0.04, 0.00, 0.08,  5, -0.06, -0.02, 0.00,  -8, -100, 0.50, 1.32, -90,  35)),
+    (7,  (-42, -40, 16, 0.32,  0.06,   0.48, 0.10, 0.00, 22, -0.38, -0.12, 0.00, -35, -140, 0.46, 0.98, -150, -40)),
+    (10, (-38, -36, 13, 0.27,  0.05,   0.48, 0.10, 0.00, 22, -0.38, -0.12, 0.00, -35, -136, 0.47, 1.02, -150, -45)),
+    (12, (-38, -36, 13, 0.27,  0.05,   0.48, 0.10, 0.00, 22, -0.38, -0.12, 0.00, -35, -136, 0.47, 1.02, -150, -45)),
+]
+made.append(bake(idle, [1] * READY_KEYS[-1][0], {}, "AN_Gekkou_BladeReady",
+                 pose_fn=lambda i, n: exec_pose(i, n, READY_KEYS), carry=False))
+SLASH_P = [0.0, 0.04, 0.22, 0.5, 0.78, 0.95, 1.0, 1.0]   # sweep progress per frame
+SLASH_IMPACT = 4
+
+def slash_pose(k):
+    a = math.radians(45 * k)
+    d = -X_L * math.cos(a) + X_U * math.sin(a)
+    def pose(i, n):
+        s = 2 * SLASH_P[i] - 1
+        for b, w in (("mixamorig:Spine", 0.3), ("mixamorig:Spine1", 0.35), ("mixamorig:Spine2", 0.35)):
+            turn_world(b, yaw(-28 * math.cos(a) * s * w) @ Matrix.Rotation(math.radians(6 * w), 3, X_U.cross(X_F)))
+        S = ws("mixamorig:RightArm")
+        reach = (ws("ForeArm.R") - S).length + (ws("mixamorig:RightHand") - ws("ForeArm.R")).length
+        mid = (S + ws("mixamorig:LeftArm")) / 2
+        reach_right_hand(mid + X_F * (0.8 * reach) + d * (0.6 * reach * s) - X_U * (0.2 * reach), -X_U - X_L * 0.5)
+        phi = math.radians(75 * s)
+        point_katana(X_F * math.cos(phi) + d * math.sin(phi), d)
+    return pose
+
+for k in range(8):
+    made.append(bake(idle, [1] * len(SLASH_P), {}, f"AN_Gekkou_BladeSlash{k}", pose_fn=slash_pose(k), carry=False))
+    use(made[-1])
+    sc.frame_set(SLASH_IMPACT)
+    g, t = ws("Katana_Bend"), arm.matrix_world @ pbs["Katana_Bend.002"].tail
+    print(f"check BladeSlash{k}: impact blade {(t - g).normalized().dot(X_F):+.2f} fwd, {(g + t).z / 2 - X_FLOOR:.2f} m high")
 
 # YamatoComboA, cleaned up (hits 1-3 + sheath, as AN_Gekkou_YamatoCombo):
 # - frames 20-43 (hit 2 and the start of hit 3): the source spins the katana up to 175 deg inside the hand and lets the

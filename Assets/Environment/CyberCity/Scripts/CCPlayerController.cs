@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 using UnityEngine.InputSystem;
 
 // Third-person movement for the player: camera-relative run/sprint turning toward the movement, gravity (no jump).
@@ -13,8 +13,8 @@ using UnityEngine.InputSystem;
 // Each hit, as it starts, turns toward the lock target (or the stick) and steps forward (attackLunge).
 // Stagger (blade clash, enemy hit): knocked back, no control for a moment, leaning back (CCStaggerPose).
 // Right mouse / gamepad left shoulder held: guard ("Guard" bool), facing the lock target / camera and stepping slowly
-// (guardMoveSpeed) in any direction. A hit blocked right after the guard went up is a perfect guard (CCExecution): time
-// slows, and the attack button then executes the enemy ("Execute" trigger, BeginExecution).
+// (guardMoveSpeed) in any direction. A hit blocked right after the guard went up is a perfect guard (CCExecution): blade
+// mode, time slows while cuts are drawn with the mouse, then the player performs them (BeginExecution holds control).
 [RequireComponent(typeof(CharacterController))]
 public class CCPlayerController : MonoBehaviour
 {
@@ -47,7 +47,6 @@ public class CCPlayerController : MonoBehaviour
     static readonly int AttackIndexId = Animator.StringToHash("AttackIndex");
     static readonly int RollId = Animator.StringToHash("Roll");
     static readonly int GuardId = Animator.StringToHash("Guard");
-    static readonly int ExecuteId = Animator.StringToHash("Execute");
     const int ComboHits = 3, RunSlashIndex = 3; // must match PlayerAttackClips in CyberCityBuilder
     const float AimTurnSpeed = 1500f; // deg/s: a hit turns to its target over a few frames instead of snapping
 
@@ -62,7 +61,6 @@ public class CCPlayerController : MonoBehaviour
     Transform executeTarget;
     CCThirdPersonCamera orbit;
     CCStaggerPose staggerPose;
-    CCExecution execution;
 
     public bool Staggered => staggerTimer > 0f;
     public bool IsAttacking => Attacking();
@@ -87,10 +85,10 @@ public class CCPlayerController : MonoBehaviour
         if (animator == null) animator = GetComponentInChildren<Animator>();
         if (cameraTransform != null) orbit = cameraTransform.GetComponent<CCThirdPersonCamera>();
         staggerPose = GetComponentInChildren<CCStaggerPose>();
-        execution = GetComponent<CCExecution>();
     }
 
-    // the execution (CCExecution): face the target, dash to `stand` while winding up, play "Execute" for `seconds`
+    // the execution (CCExecution, which plays its animator states): no control for `seconds` (game time), facing the
+    // target and closing in on `stand`; 0 seconds gives control back
     public void BeginExecution(Transform target, Vector3 stand, float seconds)
     {
         executeTarget = target;
@@ -107,7 +105,6 @@ public class CCPlayerController : MonoBehaviour
             animator.SetBool(GuardId, false);
             animator.ResetTrigger(AttackId);
             animator.ResetTrigger(RollId);
-            animator.SetTrigger(ExecuteId);
         }
     }
 
@@ -186,9 +183,6 @@ public class CCPlayerController : MonoBehaviour
             aimTurn -= Time.deltaTime;
             transform.rotation = Quaternion.RotateTowards(transform.rotation, aimRot, AimTurnSpeed * Time.deltaTime);
         }
-
-        // a perfect guard opened the execution window: the attack button executes instead of swinging
-        if (execution != null && execution.Ready && attack != null && attack.WasPressedThisFrame()) execution.Execute();
 
         bool guardHeld = (Mouse.current != null && Mouse.current.rightButton.isPressed)
                       || (Gamepad.current != null && Gamepad.current.leftShoulder.isPressed);

@@ -1,34 +1,34 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 // The burst where two blades meet: a white-hot flash, a hard orange light and a spray of streaking sparks thrown out
-// across the swing. Removes itself when done.
+// across the swing (or another colour: CCExecution's red neon). Removes itself when done.
 public class CCClashFX : MonoBehaviour
 {
     static readonly Color Hot = new Color(1f, 0.62f, 0.25f);
 
-    public static void Spawn(Vector3 at, Material glow, Vector3 swingDir)
+    public static void Spawn(Vector3 at, Material glow, Vector3 swingDir, Color? color = null)
     {
         var go = new GameObject("BladeClash");
         go.transform.SetPositionAndRotation(at, Quaternion.LookRotation(swingDir.sqrMagnitude > 1e-6f ? swingDir : Vector3.forward));
-        go.AddComponent<CCClashFX>().Init(glow);
+        go.AddComponent<CCClashFX>().Init(glow, color ?? Hot);
     }
 
     Light flash;
     float age;
     const float LightLife = 0.18f, Peak = 60f;
 
-    void Init(Material glow)
+    void Init(Material glow, Color color)
     {
         flash = gameObject.AddComponent<Light>();
         flash.type = LightType.Point;
-        flash.color = Hot;
+        flash.color = color;
         flash.range = 7f;
         flash.intensity = Peak;
         if (glow != null)
         {
             Burst("Core", glow, 2, 0.06f, 0.1f, 0f, 0.2f, 1.1f, 1.6f, Color.white, false, 0f);
-            Burst("Sparks", glow, 90, 0.15f, 0.45f, 9f, 22f, 0.025f, 0.06f, Hot, true, 35f);
-            Burst("Embers", glow, 25, 0.4f, 0.9f, 2f, 5f, 0.04f, 0.09f, Hot, false, 60f);
+            Burst("Sparks", glow, 90, 0.15f, 0.45f, 9f, 22f, 0.025f, 0.06f, color, true, 35f);
+            Burst("Embers", glow, 25, 0.4f, 0.9f, 2f, 5f, 0.04f, 0.09f, color, false, 60f);
         }
         Destroy(gameObject, 1.2f);
     }

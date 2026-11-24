@@ -1,4 +1,4 @@
-using UnityEngine;
+﻿using UnityEngine;
 
 // Melee enemy brain. Idle until the player comes within the spawn's aggro radius, then closes in. Only
 // CCCombat.MaxAttackers enemies may swing at once; the rest wait at holdDistance facing the player. An attack is a
@@ -54,7 +54,7 @@ public class CCEnemyAI : MonoBehaviour
     public float staggerFriction = 9f;
     [Header("Ground rune (ranged)")]
     public bool canCast;
-    public float castRange = 22f;
+    public float castRange = 12f;
     [Tooltip("Normalized time of the cast clip (the controller's Cast state, else combo hit 0) at which the weapon strikes the floor.")]
     public float castImpactTime = 0.71f;
     public Vector2 castCooldown = new Vector2(3.5f, 5.5f);
@@ -110,6 +110,7 @@ public class CCEnemyAI : MonoBehaviour
     CharacterController controller;
     CCEnemySpawn spawn;
     Vector3 velocity;
+    float slideFriction = 9f; // this stagger's (Stagger)
     float verticalVelocity, timer, tipSpeed, attackClock, parryCd;
     int chainLeft, nextIndex, attackState, swing, queuedFrom;
     bool attacking, swingSpent, queued, primed, castFired, lunged, counter, sawPlayerSwing;
@@ -170,6 +171,7 @@ public class CCEnemyAI : MonoBehaviour
         Vector3 dir = dist > 0.01f ? to / dist : transform.forward;
         Vector3 wish = Vector3.zero;
         attacking = AttackAnim(out var st);
+        bool held = player.Executing; // blade mode / execution: nobody starts a blow, a cast or a parry; they wait
 
         switch (Current)
         {
@@ -186,8 +188,8 @@ public class CCEnemyAI : MonoBehaviour
                     if (dist > Aggro * 1.6f) Current = State.Idle;
                     break;
                 }
-                if (canCast && timer <= 0f && dist > attackRange + 1f && dist < castRange) { StartCast(); break; }
-                bool slot = dist < attackRange + 1.5f && timer <= 0f && CCCombat.TakeSlot(this);
+                if (!held && canCast && timer <= 0f && dist > attackRange + 1f && dist < castRange) { StartCast(); break; }
+                bool slot = !held && dist < attackRange + 1.5f && timer <= 0f && CCCombat.TakeSlot(this);
                 if (slot && dist <= attackRange) { StartAttack(); break; }
                 float stop = slot ? attackRange * 0.8f : holdDistance;
                 if (!holdPosition && dist > stop) wish = dir * moveSpeed;
@@ -246,10 +248,10 @@ public class CCEnemyAI : MonoBehaviour
                 wish = Vector3.ClampMagnitude(wish, moveSpeed);
                 if (Random.value < dt * 0.35f) strafeSign = -strafeSign;
                 bool swingNow = player.IsAttacking;
-                if (parryCd <= 0f && ((swingNow && !sawPlayerSwing && dist < circleRadius && Random.value < parryChance)
+                if (!held && parryCd <= 0f && ((swingNow && !sawPlayerSwing && dist < circleRadius && Random.value < parryChance)
                                       || (!swingNow && dist < 2.2f)))
                     StartParry(); // a blow coming, or the player pressing in: blade up
-                else if (counter || (timer <= 0f && CCCombat.TakeSlot(this)))
+                else if (!held && (counter || (timer <= 0f && CCCombat.TakeSlot(this))))
                     StartStrike();
                 else if (dist > circleRadius + 2.5f) Current = State.Chase;
                 sawPlayerSwing = swingNow;
@@ -284,7 +286,7 @@ public class CCEnemyAI : MonoBehaviour
 
             case State.Stagger:
                 timer -= dt;
-                velocity = Vector3.MoveTowards(velocity, Vector3.zero, staggerFriction * dt);
+                velocity = Vector3.MoveTowards(velocity, Vector3.zero, slideFriction * dt);
                 if (timer <= 0f) { Current = State.Recover; timer = 0.35f; }
                 break;
         }
@@ -373,8 +375,9 @@ public class CCEnemyAI : MonoBehaviour
         timer = rest;
     }
 
-    // knocked back by a clash or a hit: pushed (m/s, horizontal, then knockbackScale), stunned for seconds
-    public void Stagger(Vector3 push, float seconds)
+    // knocked back by a clash or a hit: pushed (m/s, horizontal, then knockbackScale), stunned for seconds; friction
+    // (m/s^2) the slide stops with, staggerFriction unless given
+    public void Stagger(Vector3 push, float seconds, float friction = -1f)
     {
         push.y = 0f;
         CCCombat.ReleaseSlot(this);
@@ -386,6 +389,7 @@ public class CCEnemyAI : MonoBehaviour
         Current = State.Stagger;
         timer = seconds;
         velocity = push * knockbackScale;
+        slideFriction = friction > 0f ? friction : staggerFriction;
         animator.ResetTrigger(AttackId);
         animator.CrossFadeInFixedTime("Locomotion", 0.1f);
         if (staggerPose != null) staggerPose.Play(push, timer);
