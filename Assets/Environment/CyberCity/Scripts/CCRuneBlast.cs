@@ -129,7 +129,10 @@ public class CCRuneBlast : MonoBehaviour
         float reach = radius + (pc.Body != null ? pc.Body.radius * 0.5f : 0f);
         if (flat.magnitude > reach || off.y < -1f || off.y > PillarHeight || pc.Rolling) return;
         Vector3 push = flat.sqrMagnitude > 0.01f ? flat.normalized * 3f : -pc.transform.forward * 3f;
+        float before = playerHealth.Current;
         playerHealth.Damage(damage, push, stun);
+        var cutter = playerHealth.GetComponent<CCKatanaCutter>();
+        if (cutter != null && playerHealth.Current < before) cutter.Freeze(cutter.playerHitStop); // only if it landed (not in blade mode)
     }
 
     void Burst(string name, int count, float lifeMin, float lifeMax, float speedMin, float speedMax,

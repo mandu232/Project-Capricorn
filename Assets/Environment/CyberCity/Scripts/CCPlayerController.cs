@@ -41,6 +41,19 @@ public class CCPlayerController : MonoBehaviour
     public float turnSpeed = 900f;
     public float gravity = -24f;
 
+    [Header("Stamina")]
+    public float maxStamina = 100f;
+    [Tooltip("Stamina per second while sprinting.")]
+    public float sprintStaminaCost = 18f;
+    public float rollStaminaCost = 22f;
+    [Tooltip("Stamina a blocked hit takes (holding the guard is free).")]
+    public float blockStaminaCost = 18f;
+    [Tooltip("Stamina a perfect guard (parry) gives back.")]
+    public float parryStaminaGain = 30f;
+    [Tooltip("Stamina per second coming back, once staminaRegenDelay seconds have passed since the last spend.")]
+    public float staminaRegen = 32f;
+    public float staminaRegenDelay = 0.8f;
+
     static readonly int MoveXId = Animator.StringToHash("MoveX");
     static readonly int MoveZId = Animator.StringToHash("MoveZ");
     static readonly int AttackId = Animator.StringToHash("Attack");
@@ -53,6 +66,21 @@ public class CCPlayerController : MonoBehaviour
     CharacterController controller;
     InputAction move, sprint, attack, roll;
     Vector3 planarVelocity, rollDir;
+    // 0 at jog speed or below, 1 at full sprint speed while sprinting (read by the camera's sprint pull-back)
+    public float SprintAmount => Sprinting ? Mathf.InverseLerp(walkSpeed, sprintSpeed, planarVelocity.magnitude) : 0f;
+
+    public float Stamina { get; private set; }
+    float staminaRegenAt;
+    bool winded; // ran dry while sprinting: no sprint until Sprint is let go
+    bool Sprinting => sprint != null && sprint.IsPressed() && !winded && Stamina > 0f;
+
+    public void UseStamina(float amount)
+    {
+        Stamina = Mathf.Max(0f, Stamina - amount);
+        staminaRegenAt = Time.time + staminaRegenDelay;
+    }
+
+    public void GainStamina(float amount) => Stamina = Mathf.Min(maxStamina, Stamina + amount);
     Quaternion aimRot;
     float verticalVelocity, rollTimer, comboExpire, staggerTimer, aimTurn, executeTimer;
     int comboNext, queuedFrom, attackState;
@@ -76,6 +104,7 @@ public class CCPlayerController : MonoBehaviour
     void Awake()
     {
         controller = GetComponent<CharacterController>();
+        Stamina = maxStamina;
         var map = actions.FindActionMap("Player", true);
         move = map.FindAction("Move", true);
         sprint = map.FindAction("Sprint", true);
@@ -172,6 +201,8 @@ public class CCPlayerController : MonoBehaviour
     void Update()
     {
         bool attacking = Attacking();
+        if (Time.time >= staminaRegenAt) GainStamina(staminaRegen * Time.deltaTime);
+        if (!sprint.IsPressed()) winded = false;
         Vector3 forward = cameraTransform != null ? Vector3.ProjectOnPlane(cameraTransform.forward, Vector3.up).normalized : Vector3.forward;
         Vector3 right = Vector3.Cross(Vector3.up, forward);
 
@@ -191,8 +222,9 @@ public class CCPlayerController : MonoBehaviour
         if (Guarding && !wasGuarding) GuardSince = Time.unscaledTime;
         if (animator != null) animator.SetBool(GuardId, Guarding);
 
-        if (!Executing && staggerTimer <= 0f && rollTimer <= 0f && !attacking && controller.isGrounded && roll != null && roll.WasPressedThisFrame() && animator != null)
+        if (!Executing && staggerTimer <= 0f && rollTimer <= 0f && !attacking && controller.isGrounded && roll != null && roll.WasPressedThisFrame() && animator != null && Stamina > 0f)
         {
+            UseStamina(rollStaminaCost);
             Vector2 r = move.ReadValue<Vector2>();
             rollDir = r.sqrMagnitude > 0.01f ? (forward * r.y + right * r.x).normalized : transform.forward;
             transform.rotation = Quaternion.LookRotation(rollDir);
@@ -284,8 +316,14 @@ public class CCPlayerController : MonoBehaviour
         Vector3 wish = forward * input.y + right * input.x;
         if (wish.sqrMagnitude > 1f) wish.Normalize();
 
-        bool strafing = input.y <= 0.1f && input.sqrMagnitude > 0.01f && !sprint.IsPressed();
-        float speed = strafing ? strafeSpeed : sprint.IsPressed() ? sprintSpeed : walkSpeed;
+        bool sprinting = Sprinting;
+        bool strafing = input.y <= 0.1f && input.sqrMagnitude > 0.01f && !sprinting;
+        float speed = strafing ? strafeSpeed : sprinting ? sprintSpeed : walkSpeed;
+        if (sprinting && wish.sqrMagnitude > 0.01f)
+        {
+            UseStamina(sprintStaminaCost * Time.deltaTime);
+            if (Stamina <= 0f) winded = true;
+        }
         planarVelocity = Vector3.MoveTowards(planarVelocity, wish * speed, (attacking ? attackDeceleration : acceleration) * Time.deltaTime);
         if (wish.sqrMagnitude > 0.001f)
             transform.rotation = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(strafing ? forward : wish), turnSpeed * Time.deltaTime);
