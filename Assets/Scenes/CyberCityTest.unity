@@ -4277,68 +4277,6 @@ Transform:
   m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: 00a63c65e9d31dd498f282f8bd505ef7, type: 3}
   m_PrefabInstance: {fileID: 123068211}
   m_PrefabAsset: {fileID: 0}
---- !u!1001 &127480496
-PrefabInstance:
-  m_ObjectHideFlags: 0
-  serializedVersion: 2
-  m_Modification:
-    serializedVersion: 3
-    m_TransformParent: {fileID: 226010825}
-    m_Modifications:
-    - target: {fileID: -8679921383154817045, guid: ef133a190da188742ab445dc38100de5, type: 3}
-      propertyPath: m_LocalPosition.x
-      value: 16.3
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: ef133a190da188742ab445dc38100de5, type: 3}
-      propertyPath: m_LocalPosition.y
-      value: 2.6
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: ef133a190da188742ab445dc38100de5, type: 3}
-      propertyPath: m_LocalPosition.z
-      value: -27.6
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: ef133a190da188742ab445dc38100de5, type: 3}
-      propertyPath: m_LocalRotation.w
-      value: -0.00000004371139
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: ef133a190da188742ab445dc38100de5, type: 3}
-      propertyPath: m_LocalRotation.x
-      value: -0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: ef133a190da188742ab445dc38100de5, type: 3}
-      propertyPath: m_LocalRotation.y
-      value: 1
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: ef133a190da188742ab445dc38100de5, type: 3}
-      propertyPath: m_LocalRotation.z
-      value: -0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: ef133a190da188742ab445dc38100de5, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.x
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: ef133a190da188742ab445dc38100de5, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.y
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: -8679921383154817045, guid: ef133a190da188742ab445dc38100de5, type: 3}
-      propertyPath: m_LocalEulerAnglesHint.z
-      value: 0
-      objectReference: {fileID: 0}
-    - target: {fileID: 919132149155446097, guid: ef133a190da188742ab445dc38100de5, type: 3}
-      propertyPath: m_Name
-      value: SM_NeonSign_Small
-      objectReference: {fileID: 0}
-    m_RemovedComponents: []
-    m_RemovedGameObjects: []
-    m_AddedGameObjects: []
-    m_AddedComponents: []
-  m_SourcePrefab: {fileID: 100100000, guid: ef133a190da188742ab445dc38100de5, type: 3}
---- !u!4 &127480497 stripped
-Transform:
-  m_CorrespondingSourceObject: {fileID: -8679921383154817045, guid: ef133a190da188742ab445dc38100de5, type: 3}
-  m_PrefabInstance: {fileID: 127480496}
-  m_PrefabAsset: {fileID: 0}
 --- !u!1001 &127900527
 PrefabInstance:
   m_ObjectHideFlags: 0
@@ -7341,6 +7279,8 @@ MonoBehaviour:
   shoulderExitTime: 0.45
   shoulderFov: 32
   shoulderPull: {x: 1.6, y: 14}
+  sprintPull: {x: 1, y: 10}
+  sprintPullTime: 0.35
 --- !u!81 &191357028
 AudioListener:
   m_ObjectHideFlags: 0
@@ -8676,7 +8616,6 @@ Transform:
   - {fileID: 630048476}
   - {fileID: 1951480795}
   - {fileID: 1988667371}
-  - {fileID: 127480497}
   - {fileID: 522613920}
   - {fileID: 274227658}
   - {fileID: 1131312954}
@@ -87267,11 +87206,14 @@ MonoBehaviour:
   parriedKnockback: 3
   parriedStun: 0.9
   deflectKnockback: 2
+  guardBreakKnockback: 4.5
+  guardBreakStun: 1.1
   deflectPlayerStun: 0.2
   deflectEnemyStun: 1.5
   hitKnockback: 4
   hitStun: 0.45
-  hitShake: 1.8
+  hitShake: 6.5
+  playerHitStop: 0.26
 --- !u!114 &2083599434
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -87286,6 +87228,7 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CCPlayerHealth
   maxHealth: 100
   respawnDelay: 1.5
+  hudScale: 1.6
 --- !u!114 &2083599435
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -87344,6 +87287,13 @@ MonoBehaviour:
   rollDuration: 0.55
   turnSpeed: 900
   gravity: -24
+  maxStamina: 100
+  sprintStaminaCost: 18
+  rollStaminaCost: 22
+  blockStaminaCost: 18
+  parryStaminaGain: 30
+  staminaRegen: 32
+  staminaRegenDelay: 0.8
 --- !u!143 &2083599438
 CharacterController:
   m_ObjectHideFlags: 0

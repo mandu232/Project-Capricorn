@@ -61,13 +61,18 @@ public class CCKatanaCutter : MonoBehaviour
 
     [Header("Block (deflecting a hit from the front)")]
     public float deflectKnockback = 2f;
+    [Tooltip("Guard break (a block without the stamina for it): knockback (m/s) and stun (s) for the player.")]
+    public float guardBreakKnockback = 4.5f, guardBreakStun = 1.1f;
     public float deflectPlayerStun = 0.2f;
     public float deflectEnemyStun = 1.5f;
 
     [Header("Getting hit")]
     public float hitKnockback = 4f;
     public float hitStun = 0.45f;
-    public float hitShake = 1.8f;
+    [Tooltip("Camera kick (degrees) when the player is hit; it rumbles out slowly.")]
+    public float hitShake = 6.5f;
+    [Tooltip("Real seconds the game freezes when the player is hit.")]
+    public float playerHitStop = 0.26f;
 
     static readonly int FinisherA = Animator.StringToHash("Yamato3");
     static readonly int FinisherB = Animator.StringToHash("RunSlash");
@@ -274,19 +279,32 @@ public class CCKatanaCutter : MonoBehaviour
                 if (execution != null && Time.unscaledTime - player.GuardSince <= execution.perfectWindow)
                 {
                     Clash(e, at, e.SwingDir, 0f, 0f, deflectEnemyStun);
+                    player.GainStamina(player.parryStaminaGain);
                     execution.OnPerfectGuard(e);
+                    return;
+                }
+                // not enough stamina to take the blow: the guard breaks, the player reels wide open (no damage)
+                if (player.Stamina < player.blockStaminaCost)
+                {
+                    e.SpendSwing();
+                    player.UseStamina(player.Stamina);
+                    player.Stagger(push * guardBreakKnockback, guardBreakStun);
+                    Freeze(playerHitStop);
+                    if (cam != null) cam.Impact(e.SwingDir, hitShake, 8f);
+                    Rumble(1f, 0.7f, playerHitStop + 0.2f);
                     return;
                 }
                 // blocked from the front: the blow is knocked aside, the player barely rocks, the enemy reels
                 Clash(e, at, e.SwingDir, deflectKnockback, deflectPlayerStun, deflectEnemyStun);
+                player.UseStamina(player.blockStaminaCost);
                 return;
             }
             e.SpendSwing();
             if (health != null) health.Damage(e.hitDamage, push * hitKnockback, hitStun);
             else player.Stagger(push * hitKnockback, hitStun);
-            Freeze(0.07f);
-            if (cam != null) cam.Impact(e.SwingDir, hitShake);
-            Rumble(0.8f, 0.5f, 0.2f);
+            Freeze(playerHitStop);
+            if (cam != null) cam.Impact(e.SwingDir, hitShake, 8f); // slower decay than a dealt hit: the blow lingers
+            Rumble(0.8f, 0.5f, playerHitStop + 0.15f);
             return; // one hit a frame
         }
     }

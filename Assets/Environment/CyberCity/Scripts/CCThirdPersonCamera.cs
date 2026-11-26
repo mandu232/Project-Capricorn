@@ -56,6 +56,13 @@ public class CCThirdPersonCamera : MonoBehaviour
     public float shoulderFov = 32f;
     [Tooltip("The entry's pull-back: metres back along the view, degrees of extra field of view, at its widest.")]
     public Vector2 shoulderPull = new Vector2(1.6f, 14f);
+    [Header("Sprint")]
+    [Tooltip("While sprinting: metres the view pulls back, degrees of extra field of view, at full sprint speed.")]
+    public Vector2 sprintPull = new Vector2(1.0f, 10f);
+    [Tooltip("Seconds the sprint pull-back takes to ease in / out.")]
+    public float sprintPullTime = 0.35f;
+    float sprintBlend, sprintVel;
+    CCPlayerController player;
     float shoulderBlend, baseFov = -1f;
     bool shoulderEntering;
     Camera viewCam;
@@ -203,8 +210,11 @@ public class CCThirdPersonCamera : MonoBehaviour
 
         Quaternion rot = Quaternion.Euler(pitch, yaw, 0f);
         Vector3 back = rot * Vector3.back;
-        float wantDist = distance;
-        if (Physics.SphereCast(pivot, collisionRadius, back, out RaycastHit hit, distance, collisionMask, QueryTriggerInteraction.Ignore))
+        if (player == null) player = target.GetComponent<CCPlayerController>();
+        float sprintWant = player != null && !Shoulder ? player.SprintAmount : 0f;
+        sprintBlend = Mathf.SmoothDamp(sprintBlend, sprintWant, ref sprintVel, sprintPullTime, Mathf.Infinity, dt);
+        float wantDist = distance + sprintPull.x * sprintBlend;
+        if (Physics.SphereCast(pivot, collisionRadius, back, out RaycastHit hit, wantDist, collisionMask, QueryTriggerInteraction.Ignore))
             wantDist = Mathf.Max(0.6f, hit.distance);
         currentDistance = wantDist < currentDistance ? wantDist : Mathf.Lerp(currentDistance, wantDist, 6f * dt);
         Vector3 pos = pivot + back * currentDistance;
@@ -236,7 +246,7 @@ public class CCThirdPersonCamera : MonoBehaviour
             }
         }
         if (viewCam == null) { viewCam = GetComponent<Camera>(); if (viewCam != null) baseFov = viewCam.fieldOfView; }
-        if (viewCam != null) viewCam.fieldOfView = Mathf.Lerp(baseFov, shoulderFov, k) + shoulderPull.y * pull;
+        if (viewCam != null) viewCam.fieldOfView = Mathf.Lerp(baseFov, shoulderFov, k) + shoulderPull.y * pull + sprintPull.y * sprintBlend * (1f - k);
         transform.SetPositionAndRotation(pos, view * ShakeRotation(view));
 
         if (marker != null)
