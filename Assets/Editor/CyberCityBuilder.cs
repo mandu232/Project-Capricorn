@@ -362,6 +362,9 @@ public static class CyberCityBuilder
                 "SM_Bench", "SM_Container_Red", "SM_Container_Grey", "SM_CargoCrane" };
             imp.addCollider = file.StartsWith("SM_Building") || System.Array.IndexOf(solid, file) >= 0;
             imp.isReadable = file.StartsWith("SM_Break_"); // the katana slices these at runtime (CCMeshSlicer reads the mesh)
+            // bake collision at import: static mesh colliders (triangle) and the convex breakable props
+            imp.SetPreBakeCollisionMesh(false, imp.addCollider);
+            imp.SetPreBakeCollisionMesh(true, file.StartsWith("SM_Break_"));
             foreach (var kv in mats)
                 imp.AddRemap(new AssetImporter.SourceAssetIdentifier(typeof(Material), kv.Key), kv.Value);
             imp.SaveAndReimport();
