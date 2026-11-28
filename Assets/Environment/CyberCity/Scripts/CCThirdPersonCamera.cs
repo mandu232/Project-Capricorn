@@ -155,7 +155,7 @@ public class CCThirdPersonCamera : MonoBehaviour
             lockCycle.Clear();
             Vector3 fwd = Vector3.ProjectOnPlane(transform.forward, Vector3.up).normalized;
             var scored = new List<(float score, Transform t)>();
-            foreach (var e in FindObjectsByType<CCEnemySpawn>(FindObjectsSortMode.None))
+            foreach (var e in FindObjectsByType<CCEnemySpawn>())
             {
                 if (!e.isActiveAndEnabled) continue;
                 Vector3 to = e.transform.position - target.position;
