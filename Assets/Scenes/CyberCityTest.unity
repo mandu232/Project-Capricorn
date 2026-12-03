@@ -7260,8 +7260,8 @@ MonoBehaviour:
   stickSensitivity: 160
   minPitch: -35
   maxPitch: 70
-  followTime: 0.18
-  turnTime: 0.12
+  followTime: 0.35
+  turnTime: 0.16
   lockRange: 25
   lockAimHeight: 1.1
   lockPitch: 10
@@ -18449,6 +18449,11 @@ MonoBehaviour:
   m_EditorClassIdentifier: Assembly-CSharp::CCRainFollow
   target: {fileID: 191357031}
   offset: {x: 0, y: 16, z: 4}
+  dropLength: 0.12
+  dropWidth: 4
+  dropBrightness: 3
+  dropScale: 0.15
+  streakScale: 0.8
 --- !u!199 &512118043
 ParticleSystemRenderer:
   serializedVersion: 7
@@ -18611,7 +18616,7 @@ ParticleSystem:
       serializedVersion: 2
       minMaxState: 0
       minColor: {r: 1, g: 1, b: 1, a: 1}
-      maxColor: {r: 1, g: 1, b: 1, a: 0.5}
+      maxColor: {r: 1, g: 1, b: 1, a: 0.65}
       maxGradient:
         serializedVersion: 2
         key0: {r: 1, g: 1, b: 1, a: 1}
@@ -18675,8 +18680,8 @@ ParticleSystem:
     startSize:
       serializedVersion: 3
       minMaxState: 3
-      scalar: 0.02
-      minScalar: 0.012
+      scalar: 0.026
+      minScalar: 0.016
       maxCurve:
         serializedVersion: 2
         m_Curve: []
@@ -87106,6 +87111,7 @@ GameObject:
   - component: {fileID: 2083599434}
   - component: {fileID: 2083599433}
   - component: {fileID: 2083599432}
+  - component: {fileID: 2083599439}
   m_Layer: 2
   m_Name: Player
   m_TagString: Untagged
@@ -87213,7 +87219,7 @@ MonoBehaviour:
   hitKnockback: 4
   hitStun: 0.45
   hitShake: 6.5
-  playerHitStop: 0.26
+  playerHitStop: 0.4
 --- !u!114 &2083599434
 MonoBehaviour:
   m_ObjectHideFlags: 0
@@ -87319,6 +87325,25 @@ CharacterController:
   m_SkinWidth: 0.08
   m_MinMoveDistance: 0.001
   m_Center: {x: 0, y: 1.15, z: 0}
+--- !u!114 &2083599439
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 2083599430}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: 83ee6f67a11b7b341919e53a0649d42d, type: 3}
+  m_Name: 
+  m_EditorClassIdentifier: Assembly-CSharp::CCDeathScreen
+  font: {fileID: 12800000, guid: 92bab1877676eda419a834d30befdddc, type: 3}
+  errorDelay: 1.2
+  rewindSpeed: 25
+  rewindTime: {x: 0.8, y: 1.6}
+  trailEvery: 0.2
+  trailStep: 0.3
+  trailMax: 400
 --- !u!1001 &2084534568
 PrefabInstance:
   m_ObjectHideFlags: 0

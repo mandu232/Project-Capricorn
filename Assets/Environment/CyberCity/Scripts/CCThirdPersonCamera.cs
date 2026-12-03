@@ -19,9 +19,9 @@ public class CCThirdPersonCamera : MonoBehaviour
     public float minPitch = -35f;
     public float maxPitch = 70f;
     [Tooltip("Seconds the camera lags behind the player's movement (bigger = heavier).")]
-    public float followTime = 0.18f;
+    public float followTime = 0.35f;
     [Tooltip("Seconds the view takes to catch up with the look input / the lock-on aim.")]
-    public float turnTime = 0.12f;
+    public float turnTime = 0.16f;
     public float lockRange = 25f;
     [Tooltip("How far above the enemy's feet the lock aims (m).")]
     public float lockAimHeight = 1.1f;

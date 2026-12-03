@@ -540,6 +540,8 @@ public static class CyberCityBuilder
         vignette.smoothness.Override(0.45f);
         var chroma = profile.Add<ChromaticAberration>();
         chroma.intensity.Override(0f);
+        var dof = profile.Add<DepthOfField>(); // rain haze: the distance goes soft, the player (3.5 m away) stays sharp
+        ConfigureRainBlur(dof);
         foreach (var c in profile.components) AssetDatabase.AddObjectToAsset(c, profile);
         EditorUtility.SetDirty(profile);
 
@@ -548,6 +550,15 @@ public static class CyberCityBuilder
         vol.isGlobal = true;
         vol.sharedProfile = profile;
         return cam;
+    }
+
+    public static void ConfigureRainBlur(DepthOfField dof)
+    {
+        dof.mode.Override(DepthOfFieldMode.Gaussian);
+        dof.gaussianStart.Override(10f);
+        dof.gaussianEnd.Override(40f);
+        dof.gaussianMaxRadius.Override(1.2f);
+        dof.highQualitySampling.Override(true);
     }
 
     // ================================================================== platform & floor
@@ -1068,6 +1079,7 @@ public static class CyberCityBuilder
         player.AddComponent<CCRigidbodyPusher>();
         var respawn = player.AddComponent<CCPlayerRespawn>();
         player.AddComponent<CCPlayerHealth>(); // 100 HP, bar top-left
+        player.AddComponent<CCDeathScreen>().font = AssetDatabase.LoadAssetAtPath<Font>("Assets/Font/NeoDunggeunmoPro-Regular.ttf"); // ERROR + rewind
         var controllerAsset = SetupPlayerAnimation(pc.walkSpeed, pc.sprintSpeed, pc.strafeSpeed, pc.guardMoveSpeed);
         var model = AssetDatabase.LoadAssetAtPath<GameObject>(PlayerModelPath);
         var vis = (GameObject)PrefabUtility.InstantiatePrefab(model, player.transform);
@@ -2640,10 +2652,12 @@ public static class CyberCityBuilder
 
     // ================================================================== particles
 
+    public const float RainBrightness = 1.1f; // streak colour multiplier: bright enough to read against the night
+
     static void BuildParticles()
     {
         var g = Group("Particles");
-        var rainMat = Glow("G_Rain", "T_Rain", new Color(0.5f, 0.6f, 0.8f) * 0.6f, 0f, 0f, 0f);
+        var rainMat = Glow("G_Rain", "T_Rain", new Color(0.5f, 0.6f, 0.8f) * RainBrightness, 0f, 0f, 0f);
         var steamMat = Glow("G_Steam", "T_Smoke", new Color(0.3f, 0.36f, 0.48f) * 0.06f, 0f, 0f, 0.8f);
 
         var rainGo = new GameObject("Rain");
@@ -2656,10 +2670,10 @@ public static class CyberCityBuilder
         main.startLifetime = 1.4f;
         main.startSpeed = 15f;
         main.startSize3D = true;
-        main.startSizeX = new ParticleSystem.MinMaxCurve(0.012f, 0.02f);
+        main.startSizeX = new ParticleSystem.MinMaxCurve(0.016f, 0.026f);
         main.startSizeY = new ParticleSystem.MinMaxCurve(0.45f, 0.9f);
         main.startSizeZ = 1f;
-        main.startColor = new Color(1f, 1f, 1f, 0.5f);
+        main.startColor = new Color(1f, 1f, 1f, 0.65f);
         main.maxParticles = 14000;
         main.simulationSpace = ParticleSystemSimulationSpace.World;
         var em = rain.emission;
