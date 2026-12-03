@@ -26,6 +26,8 @@ public class CCStaggerPose : MonoBehaviour
         age = 0f;
     }
 
+    public void Stop() => age = duration; // drop a held pose at once (respawn)
+
     void LateUpdate()
     {
         if (spine == null || age >= duration) return;

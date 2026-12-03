@@ -7,7 +7,7 @@ EditorBuildSettings:
   m_Scenes:
   - enabled: 1
     path: Assets/Scenes/MainMenu.unity
-    guid: 761bf176e3788fb4c8643d4becb8e3da
+    guid: 06a7a0731b5a6bb48bb01ab2964087aa
   - enabled: 1
     path: Assets/Scenes/CyberCityTest.unity
     guid: 9b8256cf7bac6454db1b5f53be842ea9

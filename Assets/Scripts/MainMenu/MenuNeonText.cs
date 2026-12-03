@@ -3,15 +3,17 @@ using UnityEngine;
 using UnityEngine.EventSystems;
 using UnityEngine.UI;
 
-// Neon menu label: types in left to right (each letter flashes white, then cools to mint),
+// Neon menu label: types in left to right (each letter flashes white, then cools to its neon colour, mint by default),
 // each new letter crackles with an afterimage and noise boxes as it appears; afterwards it glitches at random:
 // one letter flashes white, leaves a jittering afterimage to its lower right and sprays small mint/white noise boxes.
 // Hovering (only while its Button is interactable) slides the label right, grows it and turns it white.
 public class MenuNeonText : MonoBehaviour, IPointerEnterHandler, IPointerExitHandler
 {
     public static readonly Color Mint = new Color(0.25f, 1f, 0.92f);
-    public const float Alpha = 180f / 255f; // holographic: text and noise let the city show through a little
+    public const float Alpha = 180f / 255f; // holographic: text lets the city show through a little
+    public const float NoiseAlpha = 100f / 255f; // every glitch noise box / bar (menu, HUD, hit, death screen)
 
+    public Color neon = Mint;
     public Text text;
     public Text ghost;               // afterimage of the glitching letter, drawn behind the label
     public bool hoverable = true;
@@ -58,6 +60,53 @@ public class MenuNeonText : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
 
     void OnEnable() => Restart(startDelay);
 
+    // A left-anchored label: afterimage Text first (drawn behind), then the neon Text with a soft outline glow.
+    // Returned inactive (Awake needs text/ghost set first): activate it, or its parent, when ready.
+    public static MenuNeonText Create(Transform parent, string name, string s, int size, Vector2 pos, Font font, Color neon, bool hoverable)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        go.SetActive(false);
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(parent, false);
+        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 0.5f);
+        rt.anchoredPosition = pos;
+        rt.sizeDelta = new Vector2(1000f, size * 1.4f);
+
+        var ghost = MakeText(rt, "Ghost", "", size, Color.white, font);
+        ghost.raycastTarget = false;
+        var main = MakeText(rt, "Text", s, size, neon, font);
+        var glow = main.gameObject.AddComponent<Outline>();
+        glow.effectColor = new Color(neon.r, neon.g, neon.b, 0.35f);
+        glow.effectDistance = new Vector2(2f, -2f);
+
+        var label = go.AddComponent<MenuNeonText>();
+        label.text = main;
+        label.ghost = ghost;
+        label.neon = neon;
+        label.hoverable = hoverable;
+        return label;
+    }
+
+    static Text MakeText(RectTransform parent, string name, string s, int size, Color color, Font font)
+    {
+        var go = new GameObject(name, typeof(RectTransform));
+        var rt = (RectTransform)go.transform;
+        rt.SetParent(parent, false);
+        rt.anchorMin = Vector2.zero;
+        rt.anchorMax = Vector2.one;
+        rt.offsetMin = rt.offsetMax = Vector2.zero;
+        var t = go.AddComponent<Text>();
+        t.font = font;
+        t.fontSize = size;
+        t.text = s;
+        t.color = color;
+        t.alignment = TextAnchor.MiddleLeft;
+        t.horizontalOverflow = HorizontalWrapMode.Overflow;
+        t.verticalOverflow = VerticalWrapMode.Overflow;
+        t.supportRichText = true;
+        return t;
+    }
+
     public void Restart(float delay)
     {
         startDelay = delay;
@@ -90,7 +139,7 @@ public class MenuNeonText : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
         for (int i = 0; i < label.Length; i++)
         {
             float a = age - i * charInterval;
-            Color c = a < 0f ? Color.clear : Color.Lerp(Color.white, Mint, a / coolTime);
+            Color c = a < 0f ? Color.clear : Color.Lerp(Color.white, neon, a / coolTime);
             c = Color.Lerp(c, Color.white, a < 0f ? 0f : hover);
             if (i == glitchChar) c = Color.white;
             Tag(c, i);
@@ -184,7 +233,7 @@ public class MenuNeonText : MonoBehaviour, IPointerEnterHandler, IPointerExitHan
             if (!on) continue;
             b.rectTransform.sizeDelta = new Vector2(Random.Range(3f, 16f), Random.Range(2f, 8f)) * s;
             b.rectTransform.anchoredPosition = new Vector2(charX + Random.Range(-0.5f, 1.6f) * charW, Random.Range(-0.6f, 0.5f) * h);
-            b.color = Random.value < 0.5f ? new Color(Mint.r, Mint.g, Mint.b, Alpha) : new Color(1f, 1f, 1f, Alpha);
+            b.color = Random.value < 0.5f ? new Color(neon.r, neon.g, neon.b, NoiseAlpha) : new Color(1f, 1f, 1f, NoiseAlpha);
         }
     }
 

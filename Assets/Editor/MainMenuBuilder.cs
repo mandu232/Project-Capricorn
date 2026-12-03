@@ -22,8 +22,9 @@ public static class MainMenuBuilder
     [MenuItem("Tools/Main Menu/Build Main Menu Scene")]
     public static void Build()
     {
-        AssetDatabase.DeleteAsset(MenuScene);
-        if (!AssetDatabase.CopyAsset(GameScene, MenuScene)) throw new System.Exception("MainMenuBuilder: could not copy " + GameScene);
+        // overwrite the file in place so MainMenu.unity keeps its GUID (build settings and references stay valid)
+        System.IO.File.Copy(GameScene, MenuScene, true);
+        AssetDatabase.ImportAsset(MenuScene, ImportAssetOptions.ForceUpdate);
         var scene = EditorSceneManager.OpenScene(MenuScene, OpenSceneMode.Single);
 
         StripGameplay();
@@ -33,7 +34,10 @@ public static class MainMenuBuilder
         BuildUI();
 
         EditorSceneManager.SaveScene(scene);
-        EditorBuildSettings.scenes = new[] { new EditorBuildSettingsScene(MenuScene, true), new EditorBuildSettingsScene(GameScene, true) };
+        // by GUID: the path constructor can keep a stale GUID from an earlier entry with the same path
+        EditorBuildSettings.scenes = new[] { MenuScene, GameScene }
+            .Select(p => new EditorBuildSettingsScene(new GUID(AssetDatabase.AssetPathToGUID(p)), true)).ToArray();
+        AssetDatabase.SaveAssets();
         Debug.Log("MainMenuBuilder: saved " + MenuScene);
     }
 
@@ -164,47 +168,10 @@ public static class MainMenuBuilder
         return button;
     }
 
-    // left-anchored label: glitch afterimage first (drawn behind), then the neon text
     static MenuNeonText Label(Transform parent, string name, string text, int size, Vector2 pos, bool hoverable)
     {
-        var go = new GameObject(name, typeof(RectTransform));
-        var rt = (RectTransform)go.transform;
-        rt.SetParent(parent, false);
-        rt.anchorMin = rt.anchorMax = rt.pivot = new Vector2(0f, 0.5f);
-        rt.anchoredPosition = pos;
-        rt.sizeDelta = new Vector2(1000f, size * 1.4f);
-
-        var ghost = Text(rt, "Ghost", "", size, Color.white);
-        ghost.raycastTarget = false;
-        var main = Text(rt, "Text", text, size, MenuNeonText.Mint);
-        var glow = main.gameObject.AddComponent<Outline>();
-        glow.effectColor = new Color(MenuNeonText.Mint.r, MenuNeonText.Mint.g, MenuNeonText.Mint.b, 0.35f);
-        glow.effectDistance = new Vector2(2f, -2f);
-
-        var neon = go.AddComponent<MenuNeonText>();
-        neon.text = main;
-        neon.ghost = ghost;
-        neon.hoverable = hoverable;
-        return neon;
-    }
-
-    static Text Text(RectTransform parent, string name, string s, int size, Color color)
-    {
-        var go = new GameObject(name, typeof(RectTransform));
-        var rt = (RectTransform)go.transform;
-        rt.SetParent(parent, false);
-        rt.anchorMin = Vector2.zero;
-        rt.anchorMax = Vector2.one;
-        rt.offsetMin = rt.offsetMax = Vector2.zero;
-        var t = go.AddComponent<Text>();
-        t.font = font;
-        t.fontSize = size;
-        t.text = s;
-        t.color = color;
-        t.alignment = TextAnchor.MiddleLeft;
-        t.horizontalOverflow = HorizontalWrapMode.Overflow;
-        t.verticalOverflow = VerticalWrapMode.Overflow;
-        t.supportRichText = true;
-        return t;
+        var label = MenuNeonText.Create(parent, name, text, size, pos, font, MenuNeonText.Mint, hoverable);
+        label.gameObject.SetActive(true);
+        return label;
     }
 }

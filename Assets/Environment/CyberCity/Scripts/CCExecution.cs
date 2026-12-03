@@ -31,6 +31,9 @@ public class CCExecution : MonoBehaviour
 {
     // the pace hitstops return to: CCKatanaCutter.EndStop
     public static float BaseTimeScale = 1f;
+    // domain reload is off (Enter Play Mode options): reset it, or leaving play mid-slow-motion keeps it for the next run
+    [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
+    static void ResetStatics() => BaseTimeScale = 1f;
 
     [Tooltip("Real seconds after raising the guard in which a block counts as perfect.")]
     public float perfectWindow = 0.2f;
@@ -403,7 +406,7 @@ public class CCExecution : MonoBehaviour
 
     // blade mode's grade, by amount 0..1: every hue but red drained of colour (a Hue vs Saturation curve, 0.5 =
     // unchanged), so the red neon lines, the sparks and the glowing cuts keep theirs (plain saturation would grey them)
-    void Desaturate(float amount)
+    public void Desaturate(float amount)
     {
         if (amount == graded) return;
         graded = amount;

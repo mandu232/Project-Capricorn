@@ -2,8 +2,9 @@
 using UnityEngine;
 
 // The player's health (maxHealth, 100 by default) and its bar in the top-left corner. Damage also knocks the player
-// back and stuns them (CCPlayerController.Stagger). At 0 the player drops for a moment, then comes back at the last
-// checkpoint (or where the level started) with full health.
+// back and stuns them (CCPlayerController.Stagger). At 0 the player goes down and CCDeathScreen takes over (ERROR
+// screen, then a rewind to the spawn point); without one the player just comes back at the last checkpoint (or where
+// the level started) with full health after respawnDelay.
 // The bar glitches now and then like the main menu text (a pale afterimage to the lower right plus a few noise boxes),
 // briefly and faintly; a hit always sets one off and also crackles red noise blocks over the screen while the red flash fades.
 // A hit also shakes the bars (jolt), dying out over ~0.4 s.
@@ -11,7 +12,7 @@ using UnityEngine;
 public class CCPlayerHealth : MonoBehaviour
 {
     public float maxHealth = 100f;
-    [Tooltip("Seconds between going down and coming back at the checkpoint.")]
+    [Tooltip("Seconds between going down and coming back at the checkpoint (only without a CCDeathScreen).")]
     public float respawnDelay = 1.5f;
     [Tooltip("Size of the health bar (1 = 320 px wide at 1080p).")]
     public float hudScale = 1.6f;
@@ -21,6 +22,7 @@ public class CCPlayerHealth : MonoBehaviour
 
     CCPlayerController controller;
     CCPlayerRespawn respawn;
+    CCDeathScreen deathScreen;
     Vector3 startPos;
     Quaternion startRot;
     float trail, flash, hurt; // the bar's lagging "lost" part, the bar's hit flash, the red screen flash
@@ -39,6 +41,7 @@ public class CCPlayerHealth : MonoBehaviour
     {
         controller = GetComponent<CCPlayerController>();
         respawn = GetComponent<CCPlayerRespawn>();
+        deathScreen = GetComponent<CCDeathScreen>();
         Current = trail = maxHealth;
         startPos = transform.position;
         startRot = transform.rotation;
@@ -52,16 +55,30 @@ public class CCPlayerHealth : MonoBehaviour
         flash = hurt = jolt = 1f;
         glitchUntil = Time.unscaledTime + 0.3f;
         nextJitter = 0f;
-        controller.Stagger(push, Dead ? respawnDelay : stun);
-        if (Dead) StartCoroutine(Respawn());
+        // dead: stunned until the death screen's rewind hands control back (a very long stagger, cleared by it)
+        controller.Stagger(push, Dead ? (deathScreen != null ? 1e5f : respawnDelay) : stun);
+        if (!Dead) return;
+        if (deathScreen != null) deathScreen.Begin();
+        else StartCoroutine(Respawn());
     }
 
     IEnumerator Respawn()
     {
         yield return new WaitForSeconds(respawnDelay);
+        var (pos, rot) = SpawnPose();
+        controller.Teleport(pos, rot);
+        Revive();
+    }
+
+    // the last checkpoint, or where the level started
+    public (Vector3, Quaternion) SpawnPose()
+    {
         var cp = respawn != null ? respawn.current : null;
-        if (cp != null) controller.Teleport(cp.transform.position, cp.transform.rotation);
-        else controller.Teleport(startPos, startRot);
+        return cp != null ? (cp.transform.position, cp.transform.rotation) : (startPos, startRot);
+    }
+
+    public void Revive()
+    {
         Current = trail = maxHealth;
         controller.GainStamina(controller.maxStamina);
     }
@@ -104,8 +121,8 @@ public class CCPlayerHealth : MonoBehaviour
         nextJitter = now + Random.Range(0.03f, 0.06f); // re-roll every few frames: the crackle
         ghostOn = Random.value < 0.8f;
         ghostOff = new Vector2(Random.Range(2f, 6f), Random.Range(1.5f, 4f));
-        var cyan = new Color(0.25f, 0.85f, 1f, 0.5f);
-        var white = new Color(1f, 1f, 1f, 0.45f);
+        var cyan = new Color(0.25f, 0.85f, 1f, MenuNeonText.NoiseAlpha);
+        var white = new Color(1f, 1f, 1f, MenuNeonText.NoiseAlpha);
         for (int i = 0; i < noise.Length; i++)
         {
             noise[i] = Random.value < 0.55f
@@ -149,7 +166,7 @@ public class CCPlayerHealth : MonoBehaviour
             {
                 var r = redNoise[i];
                 if (r.width <= 0f) continue;
-                var c = redPale[i] ? new Color(1f, 0.75f, 0.78f, 0.45f * hurt) : new Color(1f, 0.08f, 0.12f, 0.7f * hurt);
+                var c = redPale[i] ? new Color(1f, 0.75f, 0.78f, MenuNeonText.NoiseAlpha * hurt) : new Color(1f, 0.08f, 0.12f, MenuNeonText.NoiseAlpha * hurt);
                 Quad(r.x * W - r.width * 0.5f, r.y * H, r.width, r.height, 0f, c, c);
             }
         }
@@ -191,6 +208,7 @@ public class CCPlayerHealth : MonoBehaviour
                 Quad(hx + ghostOff.x, hy + ghostOff.y, hw * hp, hh, Slant, ghost, ghost);
                 Quad(sx + ghostOff.x, py + ghostOff.y, sw * st, ph, Slant, ghost, ghost);
             }
+            alphaMul = 1f; // noise has its own alpha (NoiseAlpha), not the bars' on top
             for (int i = 0; i < noise.Length; i++)
                 if (noise[i].width > 0f) Quad(noise[i].x, noise[i].y, noise[i].width, noise[i].height, 0f, noiseCol[i], noiseCol[i]);
         }
