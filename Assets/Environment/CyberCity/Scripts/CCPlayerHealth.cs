@@ -6,6 +6,7 @@ using UnityEngine;
 // checkpoint (or where the level started) with full health.
 // The bar glitches now and then like the main menu text (a pale afterimage to the lower right plus a few noise boxes),
 // briefly and faintly; a hit always sets one off and also crackles red noise blocks over the screen while the red flash fades.
+// A hit also shakes the bars (jolt), dying out over ~0.4 s.
 [RequireComponent(typeof(CCPlayerController))]
 public class CCPlayerHealth : MonoBehaviour
 {
@@ -31,6 +32,8 @@ public class CCPlayerHealth : MonoBehaviour
     readonly Rect[] redNoise = new Rect[16]; // x, y in screen fractions; size in layout units
     readonly bool[] redPale = new bool[16];
     float nextRed;
+    float jolt;           // 1 on a hit, fades to 0: how hard the bars shake
+    Vector2 joltOff;      // this frame's shake offset, layout units
 
     void Awake()
     {
@@ -46,7 +49,7 @@ public class CCPlayerHealth : MonoBehaviour
     {
         if (Dead || controller.Executing) return; // blade mode / execution: untouchable (rune blasts included)
         Current = Mathf.Max(0f, Current - amount);
-        flash = hurt = 1f;
+        flash = hurt = jolt = 1f;
         glitchUntil = Time.unscaledTime + 0.3f;
         nextJitter = 0f;
         controller.Stagger(push, Dead ? respawnDelay : stun);
@@ -69,6 +72,9 @@ public class CCPlayerHealth : MonoBehaviour
         flash = Mathf.MoveTowards(flash, 0f, 4f * Time.unscaledDeltaTime);
         hurt = Mathf.MoveTowards(hurt, 0f, 2.2f * Time.unscaledDeltaTime); // ~0.45 s, real time so it plays through the hitstop
         UpdateGlitch();
+        jolt = Mathf.MoveTowards(jolt, 0f, 2.5f * Time.unscaledDeltaTime); // real time: shakes through the hitstop
+        float k = jolt * jolt;
+        joltOff = new Vector2(Random.Range(-14f, 14f) * k, Random.Range(-7f, 7f) * k);
     }
 
     void RollRedNoise(float now)
@@ -148,28 +154,34 @@ public class CCPlayerHealth : MonoBehaviour
             }
         }
 
-        // frame: slanted dark band with a thin cyan rim
-        const float bx = HudX, by = HudY, bw = HudW, bh = HudH;
+        alphaMul = HudAlpha; // the bars are slightly see-through, like the menu text
+        GL.PushMatrix();
+        GL.MultMatrix(Matrix4x4.Translate(joltOff * s)); // hit shake
         var frame = new Color(0.02f, 0.03f, 0.06f, 0.7f);
-        Quad(bx, by, bw, bh, Slant, frame, frame);
-        Outline(bx, by, bw, bh, 1.5f, new Color(0.25f, 0.85f, 1f, 0.7f));
+        var rim = new Color(0.25f, 0.85f, 1f, 0.7f);
+        var track = new Color(0.08f, 0.1f, 0.16f, 0.8f);
 
-        // health (cyan, blue at the left), with the just-lost part trailing behind in pale pink
-        const float hy = by + 4f, hw = bw - 22f, hh = 9f;
-        float hx = RowX(bx, by + bh, bw, hw, hy + hh);
-        Quad(hx, hy, hw, hh, Slant, new Color(0.08f, 0.1f, 0.16f, 0.8f), new Color(0.08f, 0.1f, 0.16f, 0.8f));
+        // health: its own slanted frame; cyan (blue at the left), with the just-lost part trailing behind in pale pink
+        Quad(HudX, HudY, HudW, HealthH, Slant, frame, frame);
+        Outline(HudX, HudY, HudW, HealthH, 1.5f, rim);
+        const float hy = HudY + 4f, hw = HudW - 22f, hh = HealthH - 8f;
+        float hx = RowX(HudX, HudY + HealthH, HudW, hw, hy + hh);
+        Quad(hx, hy, hw, hh, Slant, track, track);
         Quad(hx, hy, hw * trail / maxHealth, hh, Slant, new Color(1f, 0.85f, 0.9f, 0.85f), new Color(1f, 0.85f, 0.9f, 0.85f));
         float hp = Current / maxHealth;
         var left = Color.Lerp(new Color(0.1f, 0.45f, 1f), Color.white, flash);
         var right = Color.Lerp(new Color(0.2f, 0.95f, 1f), Color.white, flash);
         Quad(hx, hy, hw * hp, hh, Slant, left, Color.Lerp(left, right, hp));
 
-        // stamina strip (purple) under it, on a dark track
-        const float py = hy + hh + 3f, ph = 5f;
-        float sx = RowX(bx, by + bh, bw, hw, py + ph), st = controller.Stamina / controller.maxStamina;
-        Quad(sx, py, hw, ph, Slant, new Color(0.08f, 0.1f, 0.16f, 0.8f), new Color(0.08f, 0.1f, 0.16f, 0.8f));
+        // stamina: a shorter frame below, a gap apart, its left edge on the same "/" line as the health frame's
+        const float fy = HudY + HealthH + BarGap, fx = HudX - (BarGap + StaminaH) * Slant;
+        Quad(fx, fy, StaminaW, StaminaH, Slant, frame, frame);
+        Outline(fx, fy, StaminaW, StaminaH, 1.5f, rim);
+        const float py = fy + 3f, sw = StaminaW - 16f, ph = StaminaH - 6f;
+        float sx = RowX(fx, fy + StaminaH, StaminaW, sw, py + ph), st = controller.Stamina / controller.maxStamina;
+        Quad(sx, py, sw, ph, Slant, track, track);
         var purpleL = new Color(0.55f, 0.35f, 0.95f, 0.9f);
-        Quad(sx, py, hw * st, ph, Slant, purpleL, Color.Lerp(purpleL, new Color(0.78f, 0.55f, 1f, 0.9f), st));
+        Quad(sx, py, sw * st, ph, Slant, purpleL, Color.Lerp(purpleL, new Color(0.78f, 0.55f, 1f, 0.9f), st));
 
         if (Time.unscaledTime < glitchUntil)
         {
@@ -177,22 +189,27 @@ public class CCPlayerHealth : MonoBehaviour
             {
                 var ghost = new Color(1f, 1f, 1f, 0.28f);
                 Quad(hx + ghostOff.x, hy + ghostOff.y, hw * hp, hh, Slant, ghost, ghost);
-                Quad(sx + ghostOff.x, py + ghostOff.y, hw * st, ph, Slant, ghost, ghost);
+                Quad(sx + ghostOff.x, py + ghostOff.y, sw * st, ph, Slant, ghost, ghost);
             }
             for (int i = 0; i < noise.Length; i++)
                 if (noise[i].width > 0f) Quad(noise[i].x, noise[i].y, noise[i].width, noise[i].height, 0f, noiseCol[i], noiseCol[i]);
         }
+        alphaMul = 1f;
+        GL.PopMatrix();
 
         GL.PopMatrix();
     }
 
-    const float HudX = 28f, HudY = 30f, HudW = 320f, HudH = 26f; // bar frame, 1080p layout units
+    // 1080p layout units: health frame, then the stamina frame BarGap below it; HudH spans both (glitch noise area)
+    const float HudX = 28f, HudY = 30f, HudW = 320f, HealthH = 17f, BarGap = 7f, StaminaW = 230f, StaminaH = 11f;
+    const float HudH = HealthH + BarGap + StaminaH;
+    const float HudAlpha = 180f / 255f;
     const float Slant = 0.6f; // horizontal shift of a bar's top edge per pixel of height: the "/" cut at both ends
 
     // left x of a w-wide bar whose bottom is at rowBottom, centred inside a slanted frame (left x fx, bottom fBottom, width fw)
     static float RowX(float fx, float fBottom, float fw, float w, float rowBottom) => fx + (fBottom - rowBottom) * Slant + (fw - w) * 0.5f;
     static Material hudMat;
-    float s;
+    float s, alphaMul = 1f; // alphaMul scales every colour drawn (Fill)
 
     // slanted box: top edge shifted right by h * Slant (slant 0 = rectangle); colours run left to right
     void Quad(float x, float y, float w, float h, float slant, Color l, Color r)
@@ -206,6 +223,7 @@ public class CCPlayerHealth : MonoBehaviour
     void Fill(Vector2 a, Vector2 b, Vector2 c, Vector2 d, Color ca, Color cb, Color cc, Color cd)
     {
         var p = new[] { a * s, b * s, c * s, d * s };
+        ca.a *= alphaMul; cb.a *= alphaMul; cc.a *= alphaMul; cd.a *= alphaMul;
         var col = new[] { ca, cb, cc, cd };
         Vector2 mid = (p[0] + p[1] + p[2] + p[3]) * 0.25f;
         const float Feather = 1.2f; // screen pixels
