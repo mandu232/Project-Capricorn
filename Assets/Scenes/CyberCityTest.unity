@@ -7260,8 +7260,8 @@ MonoBehaviour:
   stickSensitivity: 160
   minPitch: -35
   maxPitch: 70
-  followTime: 0.18
-  turnTime: 0.12
+  followTime: 0.35
+  turnTime: 0.16
   lockRange: 25
   lockAimHeight: 1.1
   lockPitch: 10
@@ -87213,7 +87213,7 @@ MonoBehaviour:
   hitKnockback: 4
   hitStun: 0.45
   hitShake: 6.5
-  playerHitStop: 0.26
+  playerHitStop: 0.4
 --- !u!114 &2083599434
 MonoBehaviour:
   m_ObjectHideFlags: 0

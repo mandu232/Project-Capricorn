@@ -72,7 +72,7 @@ public class CCKatanaCutter : MonoBehaviour
     [Tooltip("Camera kick (degrees) when the player is hit; it rumbles out slowly.")]
     public float hitShake = 6.5f;
     [Tooltip("Real seconds the game freezes when the player is hit.")]
-    public float playerHitStop = 0.26f;
+    public float playerHitStop = 0.4f;
 
     static readonly int FinisherA = Animator.StringToHash("Yamato3");
     static readonly int FinisherB = Animator.StringToHash("RunSlash");

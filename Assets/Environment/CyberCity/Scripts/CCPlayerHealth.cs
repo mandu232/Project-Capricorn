@@ -4,6 +4,8 @@ using UnityEngine;
 // The player's health (maxHealth, 100 by default) and its bar in the top-left corner. Damage also knocks the player
 // back and stuns them (CCPlayerController.Stagger). At 0 the player drops for a moment, then comes back at the last
 // checkpoint (or where the level started) with full health.
+// The bar glitches now and then like the main menu text (a pale afterimage to the lower right plus a few noise boxes),
+// briefly and faintly; a hit always sets one off and also crackles red noise blocks over the screen while the red flash fades.
 [RequireComponent(typeof(CCPlayerController))]
 public class CCPlayerHealth : MonoBehaviour
 {
@@ -21,6 +23,14 @@ public class CCPlayerHealth : MonoBehaviour
     Vector3 startPos;
     Quaternion startRot;
     float trail, flash, hurt; // the bar's lagging "lost" part, the bar's hit flash, the red screen flash
+    float glitchUntil, nextGlitch = 2f, nextJitter;
+    bool ghostOn;
+    Vector2 ghostOff;
+    readonly Rect[] noise = new Rect[5];
+    readonly Color[] noiseCol = new Color[5];
+    readonly Rect[] redNoise = new Rect[16]; // x, y in screen fractions; size in layout units
+    readonly bool[] redPale = new bool[16];
+    float nextRed;
 
     void Awake()
     {
@@ -37,6 +47,8 @@ public class CCPlayerHealth : MonoBehaviour
         if (Dead || controller.Executing) return; // blade mode / execution: untouchable (rune blasts included)
         Current = Mathf.Max(0f, Current - amount);
         flash = hurt = 1f;
+        glitchUntil = Time.unscaledTime + 0.3f;
+        nextJitter = 0f;
         controller.Stagger(push, Dead ? respawnDelay : stun);
         if (Dead) StartCoroutine(Respawn());
     }
@@ -56,6 +68,45 @@ public class CCPlayerHealth : MonoBehaviour
         trail = Mathf.MoveTowards(trail, Current, (trail - Current > 0f ? 40f : 1000f) * Time.unscaledDeltaTime);
         flash = Mathf.MoveTowards(flash, 0f, 4f * Time.unscaledDeltaTime);
         hurt = Mathf.MoveTowards(hurt, 0f, 2.2f * Time.unscaledDeltaTime); // ~0.45 s, real time so it plays through the hitstop
+        UpdateGlitch();
+    }
+
+    void RollRedNoise(float now)
+    {
+        nextRed = now + Random.Range(0.03f, 0.06f);
+        for (int i = 0; i < redNoise.Length; i++)
+        {
+            if (Random.value > 0.35f + 0.5f * hurt) { redNoise[i] = Rect.zero; continue; } // thins out as the hit fades
+            bool bar = Random.value < 0.3f; // some long thin scan bars among the blocks
+            redNoise[i] = new Rect(Random.value, Random.value,
+                bar ? Random.Range(80f, 380f) : Random.Range(6f, 36f), bar ? Random.Range(1.5f, 4f) : Random.Range(3f, 14f));
+            redPale[i] = Random.value < 0.25f;
+        }
+    }
+
+    void UpdateGlitch()
+    {
+        float now = Time.unscaledTime;
+        if (now >= glitchUntil && now >= nextGlitch)
+        {
+            glitchUntil = now + Random.Range(0.1f, 0.22f);
+            nextGlitch = glitchUntil + Random.Range(2.5f, 6f);
+            nextJitter = 0f;
+        }
+        if (hurt > 0f && now >= nextRed) RollRedNoise(now);
+        if (now >= glitchUntil || now < nextJitter) return;
+        nextJitter = now + Random.Range(0.03f, 0.06f); // re-roll every few frames: the crackle
+        ghostOn = Random.value < 0.8f;
+        ghostOff = new Vector2(Random.Range(2f, 6f), Random.Range(1.5f, 4f));
+        var cyan = new Color(0.25f, 0.85f, 1f, 0.5f);
+        var white = new Color(1f, 1f, 1f, 0.45f);
+        for (int i = 0; i < noise.Length; i++)
+        {
+            noise[i] = Random.value < 0.55f
+                ? new Rect(HudX + Random.Range(-8f, HudW + 16f), HudY + Random.Range(-6f, HudH + 6f), Random.Range(3f, 12f), Random.Range(1.5f, 4f))
+                : Rect.zero;
+            noiseCol[i] = Random.value < 0.5f ? cyan : white;
+        }
     }
 
     void OnGUI()
@@ -88,10 +139,17 @@ public class CCPlayerHealth : MonoBehaviour
             Quad(W - e, 0f, e, H, 0f, clear, red);                        // right
             Band(0f, W, 0f, e, red, clear);                               // top
             Band(0f, W, H - e, H, clear, red);                            // bottom
+            for (int i = 0; i < redNoise.Length; i++)
+            {
+                var r = redNoise[i];
+                if (r.width <= 0f) continue;
+                var c = redPale[i] ? new Color(1f, 0.75f, 0.78f, 0.45f * hurt) : new Color(1f, 0.08f, 0.12f, 0.7f * hurt);
+                Quad(r.x * W - r.width * 0.5f, r.y * H, r.width, r.height, 0f, c, c);
+            }
         }
 
         // frame: slanted dark band with a thin cyan rim
-        const float bx = 28f, by = 30f, bw = 320f, bh = 26f;
+        const float bx = HudX, by = HudY, bw = HudW, bh = HudH;
         var frame = new Color(0.02f, 0.03f, 0.06f, 0.7f);
         Quad(bx, by, bw, bh, Slant, frame, frame);
         Outline(bx, by, bw, bh, 1.5f, new Color(0.25f, 0.85f, 1f, 0.7f));
@@ -113,9 +171,22 @@ public class CCPlayerHealth : MonoBehaviour
         var purpleL = new Color(0.55f, 0.35f, 0.95f, 0.9f);
         Quad(sx, py, hw * st, ph, Slant, purpleL, Color.Lerp(purpleL, new Color(0.78f, 0.55f, 1f, 0.9f), st));
 
+        if (Time.unscaledTime < glitchUntil)
+        {
+            if (ghostOn)
+            {
+                var ghost = new Color(1f, 1f, 1f, 0.28f);
+                Quad(hx + ghostOff.x, hy + ghostOff.y, hw * hp, hh, Slant, ghost, ghost);
+                Quad(sx + ghostOff.x, py + ghostOff.y, hw * st, ph, Slant, ghost, ghost);
+            }
+            for (int i = 0; i < noise.Length; i++)
+                if (noise[i].width > 0f) Quad(noise[i].x, noise[i].y, noise[i].width, noise[i].height, 0f, noiseCol[i], noiseCol[i]);
+        }
+
         GL.PopMatrix();
     }
 
+    const float HudX = 28f, HudY = 30f, HudW = 320f, HudH = 26f; // bar frame, 1080p layout units
     const float Slant = 0.6f; // horizontal shift of a bar's top edge per pixel of height: the "/" cut at both ends
 
     // left x of a w-wide bar whose bottom is at rowBottom, centred inside a slanted frame (left x fx, bottom fBottom, width fw)
