@@ -4,6 +4,7 @@ using UnityEngine;
 // Combat sound effects, loaded from Resources on first use (nothing to wire up in the scene).
 // Each sound has one or more variants in Resources/SFX (one is picked at random, never the same twice in a row).
 // Plays through a small pool of 2D AudioSources; audio ignores Time.timeScale, so hitstop and slow motion don't bend it.
+// A light street reverb on the pool gives the sounds some space (the music, CCMusic, stays dry).
 public static class CCSfx
 {
     public enum Id
@@ -11,7 +12,8 @@ public static class CCSfx
         Swing1, Swing2, Swing3, ExecSwing,
         LightHit, HeavyHit, Kill,
         Clash, Parried, Block, GuardBreak, PerfectGuard, PlayerHit,
-        Roll,
+        Roll, Step, Sheath, RuneBlast,
+        Zap, Death, EnemySwing,
     }
 
     struct Def
@@ -39,7 +41,16 @@ public static class CCSfx
         new Def(1f, 1f, "Parry"),                    // perfect guard
         new Def(0.9f, 1f, "Hit"),
         new Def(0.7f, 1f, "Rolling"),
+        new Def(0.45f, 1f, "Walk"),                  // footstep (CCPlayerController)
+        new Def(0.9f, 1f, "Sheath"),                 // blade mode finale: the sword back in its sheath
+        new Def(0.85f, 1f, "Laser"),                 // a ranged caster's ground rune erupting (CCRuneBlast)
+        new Def(0.6f, 1.3f, "Laser_Pistol"),         // energy-blade buzz, pitched up, layered under every blade-on-blade sound (ZapLayered)
+        new Def(0.8f, 1f, "Death_Static"),           // the player goes down, and again for the rewind (CCDeathScreen)
+        new Def(0.7f, 1f, "Enemy_Attack"),           // an enemy's blade coming down (CCEnemyAI), quieter with distance
     };
+
+    // blade meeting blade: the katana is an energy blade, so these also play Zap on top
+    static bool ZapLayered(Id id) => id == Id.Clash || id == Id.Parried || id == Id.Block || id == Id.GuardBreak || id == Id.PerfectGuard;
 
     public static float masterVolume = 1f;
 
@@ -52,12 +63,13 @@ public static class CCSfx
     [RuntimeInitializeOnLoadMethod(RuntimeInitializeLoadType.SubsystemRegistration)]
     static void ResetStatics() { clips = null; last = null; pool.Clear(); next = 0; }
 
-    // pitchJitter: +- random pitch so repeated hits don't sound identical
-    public static void Play(Id id, float volume = 1f, float pitch = 1f, float pitchJitter = 0.04f)
+    // pitchJitter: +- random pitch so repeated hits don't sound identical. Returns the source playing it (null if the
+    // clip is missing), for a caller that fades or stops a long sound; it goes back to the pool once it stops
+    public static AudioSource Play(Id id, float volume = 1f, float pitch = 1f, float pitchJitter = 0.04f)
     {
         if (clips == null) Load();
         var set = clips[(int)id];
-        if (set.Length == 0) return;
+        if (set.Length == 0) return null;
         int i = 0;
         if (set.Length > 1 && last[(int)id] < 0) i = Random.Range(0, set.Length);
         else if (set.Length > 1)
@@ -71,6 +83,8 @@ public static class CCSfx
         src.pitch = Defs[(int)id].pitch * pitch * (1f + Random.Range(-pitchJitter, pitchJitter));
         src.volume = Mathf.Clamp01(Defs[(int)id].volume * volume * masterVolume);
         src.Play();
+        if (ZapLayered(id)) Play(Id.Zap, volume, pitch, pitchJitter);
+        return src;
     }
 
 
@@ -92,6 +106,24 @@ public static class CCSfx
         }
     }
 
+    // a short, open street echo (close to the Alley preset, wet level turned down): every source on the host goes through it
+    static void AddReverb(GameObject host)
+    {
+        var r = host.AddComponent<AudioReverbFilter>();
+        r.reverbPreset = AudioReverbPreset.User;
+        r.dryLevel = 0f;            // mB: the sound itself, untouched
+        r.room = -1500f;            // mB: overall wet level; closer to 0 = more echo, -10000 = none
+        r.roomHF = -300f;           // mB: duller tail
+        r.decayTime = 1.3f;         // s
+        r.decayHFRatio = 0.8f;
+        r.reflectionsLevel = -1200f;
+        r.reflectionsDelay = 0.01f;
+        r.reverbLevel = -300f;
+        r.reverbDelay = 0.02f;
+        r.diffusion = 60f;
+        r.density = 100f;
+    }
+
     static AudioSource Source()
     {
         pool.RemoveAll(s => s == null);
@@ -103,7 +135,8 @@ public static class CCSfx
         if (pool.Count < PoolSize)
         {
             GameObject host = pool.Count > 0 ? pool[0].gameObject : null;
-            if (host == null)
+            bool fresh = host == null;
+            if (fresh)
             {
                 host = new GameObject("CCSfx");
                 Object.DontDestroyOnLoad(host);
@@ -112,6 +145,7 @@ public static class CCSfx
             s.playOnAwake = false;
             s.spatialBlend = 0f;
             pool.Add(s);
+            if (fresh) AddReverb(host); // a filter needs an AudioSource on its object first, or AddComponent returns null
             return s;
         }
         next %= pool.Count;

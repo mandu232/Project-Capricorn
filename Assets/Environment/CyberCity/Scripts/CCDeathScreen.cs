@@ -11,6 +11,8 @@ using UnityEngine.UI;
 // fell in, slides backwards along the way they actually came (a sparse trail of positions kept since the last
 // checkpoint / respawn) back to the spawn point, sped up to fit a second or so, the heavy camera trailing behind,
 // with mint rewind noise; then health and control come back.
+// Sound: static (CCSfx Death) at the killing blow and again over the rewind, fading out with it; the music (CCMusic)
+// pauses from the killing blow until the player is back.
 [RequireComponent(typeof(CCPlayerHealth))]
 public class CCDeathScreen : MonoBehaviour
 {
@@ -68,6 +70,8 @@ public class CCDeathScreen : MonoBehaviour
     {
         Active = true;
         restartPressed = false;
+        CCMusic.Paused = true;
+        CCSfx.Play(CCSfx.Id.Death, 1f, 1f, 0f);
         float t0 = Time.unscaledTime;
         while (Time.unscaledTime - t0 < errorDelay)
         {
@@ -99,6 +103,9 @@ public class CCDeathScreen : MonoBehaviour
         float length = along[path.Count - 1];
         float duration = Mathf.Clamp(length / rewindSpeed, rewindTime.x, rewindTime.y);
         if (animator != null) animator.speed = 0f; // frozen in the fall: a tape running backwards
+        var hiss = CCSfx.Play(CCSfx.Id.Death, 1f, 1f, 0f);
+        var hissClip = hiss != null ? hiss.clip : null;
+        float hissVolume = hiss != null ? hiss.volume : 0f;
         t0 = Time.unscaledTime;
         int seg = 1;
         for (float t = 0f; t < 1f; t = (Time.unscaledTime - t0) / duration)
@@ -108,9 +115,12 @@ public class CCDeathScreen : MonoBehaviour
             float k = along[seg] > along[seg - 1] ? Mathf.InverseLerp(along[seg - 1], along[seg], d) : 1f;
             // keeps facing the way it originally walked, so it slides backwards
             controller.Teleport(Vector3.Lerp(path[seg - 1].pos, path[seg].pos, k), Quaternion.Slerp(path[seg - 1].rot, path[seg].rot, k));
-            SetAmount(t < 0.7f ? 1f : (1f - t) / 0.3f); // colour comes back over the last stretch
+            float fade = t < 0.7f ? 1f : (1f - t) / 0.3f;
+            SetAmount(fade); // colour comes back over the last stretch
+            if (hiss != null && hiss.clip == hissClip) hiss.volume = hissVolume * fade; // the static fades with it
             yield return null;
         }
+        if (hiss != null && hiss.clip == hissClip) hiss.Stop();
         if (animator != null) animator.speed = 1f;
         trail.Clear();
         controller.Teleport(to, toRot);
@@ -121,6 +131,7 @@ public class CCDeathScreen : MonoBehaviour
         rewinding = false;
         ui.SetActive(false);
         if (orbit != null) orbit.FreezeLook = false;
+        CCMusic.Paused = false;
         Active = false;
     }
 
@@ -285,5 +296,6 @@ public class CCDeathScreen : MonoBehaviour
     void OnDestroy()
     {
         if (ui != null) Destroy(ui);
+        if (Active) CCMusic.Paused = false; // gone mid-death (scene change): don't leave the music held
     }
 }

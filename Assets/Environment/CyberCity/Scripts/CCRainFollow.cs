@@ -5,6 +5,7 @@ using UnityEngine;
 // When time slows (blade mode, the death screen) the streaks shrink into round drops hanging in the air, and stretch
 // back into streaks as time speeds up again. Both the look and the rain's own speed follow CCExecution.BaseTimeScale,
 // the pace without hitstops, so the short freeze of a hit or a parry leaves the rain untouched (no flicker).
+// Also plays the rain's sound (Resources/Ambience/Rain, looped, 2D): slowed time muffles it, quiets it and drops its pitch.
 [ExecuteAlways]
 public class CCRainFollow : MonoBehaviour
 {
@@ -18,12 +19,18 @@ public class CCRainFollow : MonoBehaviour
     public float dropBrightness = 3f;
     [Tooltip("Time scale at or below which the rain is fully drops; at or above `streakScale` it is fully streaks.")]
     public float dropScale = 0.15f, streakScale = 0.8f;
+    [Tooltip("Rain sound volume at full speed.")]
+    public float rainVolume = 0.35f;
+    [Tooltip("When time is stopped: rain volume multiplier, low-pass cutoff (Hz) and pitch.")]
+    public float slowVolume = 0.6f, slowCutoff = 1200f, slowPitch = 0.7f;
 
     ParticleSystem ps;
     ParticleSystemRenderer psr;
     MaterialPropertyBlock block;
     Color baseColor;
     float slow; // 0 streaks .. 1 drops, eased in real time
+    AudioSource rainSound;
+    AudioLowPassFilter muffle;
 
     void LateUpdate()
     {
@@ -36,6 +43,13 @@ public class CCRainFollow : MonoBehaviour
             baseColor = psr.sharedMaterial.GetColor("_Color");
             var m = ps.main;
             m.useUnscaledTime = true; // paced by BaseTimeScale below instead of Time.timeScale
+            StartSound();
+        }
+        if (rainSound != null)
+        {
+            rainSound.volume = rainVolume * Mathf.Lerp(1f, slowVolume, slow);
+            rainSound.pitch = Mathf.Lerp(1f, slowPitch, slow);
+            muffle.cutoffFrequency = Mathf.Lerp(22000f, slowCutoff, slow);
         }
 
         float pace = CCExecution.BaseTimeScale;
@@ -52,5 +66,20 @@ public class CCRainFollow : MonoBehaviour
         size.z = 1f;
         block.SetColor("_Color", baseColor * Mathf.Lerp(1f, dropBrightness, slow));
         psr.SetPropertyBlock(block);
+    }
+
+    void StartSound()
+    {
+        var clip = Resources.Load<AudioClip>("Ambience/Rain");
+        if (clip == null) { Debug.LogWarning("CCRainFollow: missing Resources/Ambience/Rain"); return; }
+        rainSound = gameObject.AddComponent<AudioSource>();
+        rainSound.clip = clip;
+        rainSound.loop = true;
+        rainSound.spatialBlend = 0f; // all around the player, wherever the emitter is
+        rainSound.priority = 8;      // under the music, above the sound effects
+        rainSound.volume = rainVolume;
+        rainSound.Play();
+        muffle = gameObject.AddComponent<AudioLowPassFilter>();
+        muffle.cutoffFrequency = 22000f;
     }
 }

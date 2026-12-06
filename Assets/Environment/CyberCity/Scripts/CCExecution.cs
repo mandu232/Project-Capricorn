@@ -145,6 +145,7 @@ public class CCExecution : MonoBehaviour
         drawLeft = drawTime;
         cursor = new Vector2(Screen.width, Screen.height) * 0.5f;
         SetPhase(Phase.Enter);
+        CCMusic.Paused = true; // resumed in End
         if (orbit != null)
         {
             orbit.FreezeLook = orbit.Shoulder = true;
@@ -315,6 +316,7 @@ public class CCExecution : MonoBehaviour
         SetPhase(Phase.Finale);
         lastBlink = -1;
         if (player.animator != null) player.animator.CrossFadeInFixedTime("Sheath", 0.1f);
+        CCSfx.Play(CCSfx.Id.Sheath, 1f, 1f, 0f); // its click lands about when the cuts burst
     }
 
     // every cut lands at once: the pieces are held through the chain, then fall apart; the camera goes back
@@ -398,6 +400,7 @@ public class CCExecution : MonoBehaviour
     void End()
     {
         phase = Phase.None;
+        CCMusic.Paused = false;
         BaseTimeScale = 1f;
         if (cutter == null || !cutter.Freezing) Time.timeScale = 1f;
         if (orbit != null) orbit.Shoulder = orbit.FreezeLook = false;

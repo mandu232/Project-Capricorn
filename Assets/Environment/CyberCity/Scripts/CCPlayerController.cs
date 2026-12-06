@@ -83,7 +83,7 @@ public class CCPlayerController : MonoBehaviour
 
     public void GainStamina(float amount) => Stamina = Mathf.Min(maxStamina, Stamina + amount);
     Quaternion aimRot;
-    float verticalVelocity, rollTimer, comboExpire, staggerTimer, aimTurn, executeTimer;
+    float verticalVelocity, rollTimer, comboExpire, staggerTimer, aimTurn, executeTimer, stepDistance;
     int comboNext, queuedFrom, attackState;
     bool wasAttacking, queued;
     Vector3 executeStand;
@@ -278,6 +278,24 @@ public class CCPlayerController : MonoBehaviour
             animator.SetFloat(MoveXId, local.x, 0.08f, Time.deltaTime);
             animator.SetFloat(MoveZId, local.z, 0.08f, Time.deltaTime);
         }
+        Footsteps(attacking);
+    }
+
+    // one footstep per stride while walking or running on the ground (not rolling, attacking, staggered or executing).
+    // Strides match the clips: ~0.65 m walking (strafe / guard), ~1.6 m running and sprinting
+    void Footsteps(bool attacking)
+    {
+        float speed = planarVelocity.magnitude;
+        float stride = Mathf.Lerp(0.65f, 1.6f, Mathf.InverseLerp(strafeSpeed, walkSpeed, speed));
+        if (!controller.isGrounded || attacking || rollTimer > 0f || staggerTimer > 0f || Executing || speed < 0.5f)
+        {
+            stepDistance = stride * 0.6f; // the first step after starting off comes quickly
+            return;
+        }
+        stepDistance += speed * Time.deltaTime;
+        if (stepDistance < stride) return;
+        stepDistance -= stride;
+        CCSfx.Play(CCSfx.Id.Step, Mathf.Lerp(0.6f, 1f, Mathf.InverseLerp(guardMoveSpeed, sprintSpeed, speed)), 1f, 0.08f);
     }
 
     void Locomotion(bool attacking, Vector3 forward, Vector3 right)
