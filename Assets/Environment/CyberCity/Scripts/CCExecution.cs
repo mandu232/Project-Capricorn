@@ -302,6 +302,7 @@ public class CCExecution : MonoBehaviour
         float ang = Mathf.Atan2(Vector3.Dot(d, Vector3.up), Vector3.Dot(d, transform.right)) * Mathf.Rad2Deg;
         int k = ((Mathf.RoundToInt(ang / 45f) % 8) + 8) % 8;
         if (player.animator != null) player.animator.CrossFadeInFixedTime("BladeSlash" + k, 0.04f);
+        CCSfx.Play(CCSfx.Id.ExecSwing);
         slashEnd = Time.time + SlashSeconds;
         SetPhase(Phase.Slash);
         if (orbit != null) orbit.Impact(d, 0.8f);
@@ -320,6 +321,8 @@ public class CCExecution : MonoBehaviour
     void Burst()
     {
         burstAt = Time.unscaledTime;
+        CCSfx.Play(CCSfx.Id.HeavyHit, 1f, 0.85f, 0f);
+        CCSfx.Play(CCSfx.Id.Kill);
         Vector3 sweep = transform.right, normal = Vector3.up;
         var cuts = new List<(Vector3 point, Vector3 normal, Vector3 eye)>();
         foreach (var s in strokes)

@@ -148,6 +148,7 @@ public class CCKatanaCutter : MonoBehaviour
                     if (meeting != null)
                     {
                         CCCombat.SegmentDistance(b, t, meeting.BladeBase, meeting.BladeTip, out var pa, out var pb);
+                        CCSfx.Play(CCSfx.Id.Clash);
                         Clash(meeting, (pa + pb) * 0.5f, tipVel.normalized);
                         clashedThisSwing = true;
                     }
@@ -196,7 +197,7 @@ public class CCKatanaCutter : MonoBehaviour
                 continue;
             }
             if (!s.Slice(onPlane, normal, tipVel.normalized * cutPush)) continue;
-            if (ai != null) ai.enabled = false; // cut down: out of the fight this very frame
+            if (ai != null) { ai.enabled = false; CCSfx.Play(CCSfx.Id.Kill); } // cut down: out of the fight this very frame
             float w = enemy ? 2f : 1f;
             if (w > frameWeight) { frameWeight = w; frameDir = tipVel.normalized; }
         }
@@ -224,6 +225,7 @@ public class CCKatanaCutter : MonoBehaviour
             }
         }
         if (best == null) return false;
+        CCSfx.Play(CCSfx.Id.Clash);
         Clash(best, point, swingDir);
         return true;
     }
@@ -252,6 +254,7 @@ public class CCKatanaCutter : MonoBehaviour
         away = away.sqrMagnitude > 1e-4f ? away.normalized : transform.forward;
         if (player != null) player.Stagger(-away * parriedKnockback, parriedStun);
         e.OnParried();
+        CCSfx.Play(CCSfx.Id.Parried, 1f, 0.85f);
         CCClashFX.Spawn(point, clashMaterial, swingDir);
         Freeze(clashHitStop);
         if (cam != null) cam.Impact(swingDir, clashShake);
@@ -278,6 +281,7 @@ public class CCKatanaCutter : MonoBehaviour
                 // time slows and the attack button executes it (CCExecution)
                 if (execution != null && Time.unscaledTime - player.GuardSince <= execution.perfectWindow)
                 {
+                    CCSfx.Play(CCSfx.Id.PerfectGuard, 1f, 1f, 0f);
                     Clash(e, at, e.SwingDir, 0f, 0f, deflectEnemyStun);
                     player.GainStamina(player.parryStaminaGain);
                     execution.OnPerfectGuard(e);
@@ -288,6 +292,7 @@ public class CCKatanaCutter : MonoBehaviour
                 {
                     e.SpendSwing();
                     player.UseStamina(player.Stamina);
+                    CCSfx.Play(CCSfx.Id.GuardBreak, 1f, 0.75f);
                     player.Stagger(push * guardBreakKnockback, guardBreakStun);
                     Freeze(playerHitStop);
                     if (cam != null) cam.Impact(e.SwingDir, hitShake, 8f);
@@ -295,11 +300,13 @@ public class CCKatanaCutter : MonoBehaviour
                     return;
                 }
                 // blocked from the front: the blow is knocked aside, the player barely rocks, the enemy reels
+                CCSfx.Play(CCSfx.Id.Block, 1f, 1.15f);
                 Clash(e, at, e.SwingDir, deflectKnockback, deflectPlayerStun, deflectEnemyStun);
                 player.UseStamina(player.blockStaminaCost);
                 return;
             }
             e.SpendSwing();
+            CCSfx.Play(CCSfx.Id.PlayerHit, 1f, 0.9f);
             if (health != null) health.Damage(e.hitDamage, push * hitKnockback, hitStun);
             else player.Stagger(push * hitKnockback, hitStun);
             Freeze(playerHitStop);
@@ -313,6 +320,9 @@ public class CCKatanaCutter : MonoBehaviour
     void Impact(float weight, Vector3 swingDir, float scale)
     {
         bool enemy = weight > 1.5f;
+        if (!enemy) CCSfx.Play(CCSfx.Id.LightHit, 0.5f, 1.2f);            // a prop
+        else if (scale > 1f) CCSfx.Play(CCSfx.Id.HeavyHit, 1f, 0.85f);    // a finisher landing
+        else CCSfx.Play(CCSfx.Id.LightHit);
         float stop = (enemy ? enemyHitStop : propHitStop) * scale;
         Freeze(stop);
         if (cam != null) cam.Impact(swingDir, (enemy ? enemyShake : propShake) * scale);

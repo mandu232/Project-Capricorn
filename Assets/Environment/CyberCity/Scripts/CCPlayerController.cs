@@ -58,6 +58,7 @@ public class CCPlayerController : MonoBehaviour
     static readonly int MoveZId = Animator.StringToHash("MoveZ");
     static readonly int AttackId = Animator.StringToHash("Attack");
     static readonly int AttackIndexId = Animator.StringToHash("AttackIndex");
+    static readonly int Combo2 = Animator.StringToHash("Yamato2"), Combo3 = Animator.StringToHash("Yamato3"), RunSlashState = Animator.StringToHash("RunSlash");
     static readonly int RollId = Animator.StringToHash("Roll");
     static readonly int GuardId = Animator.StringToHash("Guard");
     const int ComboHits = 3, RunSlashIndex = 3; // must match PlayerAttackClips in CyberCityBuilder
@@ -191,6 +192,15 @@ public class CCPlayerController : MonoBehaviour
             Vector2 r = move.ReadValue<Vector2>();
             if (r.sqrMagnitude > 0.01f) aim = (forward * r.y + right * r.x).normalized;
         }
+        // swing sound: one per combo hit (Yamato1-3) and one for the running slash
+        if (!Executing && animator != null)
+        {
+            var st = animator.IsInTransition(0) ? animator.GetNextAnimatorStateInfo(0) : animator.GetCurrentAnimatorStateInfo(0);
+            if (st.shortNameHash == RunSlashState) CCSfx.Play(CCSfx.Id.RunSwing);
+            else if (st.shortNameHash == Combo3) CCSfx.Play(CCSfx.Id.Swing3);
+            else if (st.shortNameHash == Combo2) CCSfx.Play(CCSfx.Id.Swing2);
+            else CCSfx.Play(CCSfx.Id.Swing1);
+        }
         aimRot = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(aim), attackAimAngle);
         aimTurn = 0.15f; // turned in Update
         Vector3 fwd = aimRot * Vector3.forward;
@@ -230,6 +240,7 @@ public class CCPlayerController : MonoBehaviour
             transform.rotation = Quaternion.LookRotation(rollDir);
             animator.ResetTrigger(AttackId); // a press queued before the roll must not fire after it
             animator.SetTrigger(RollId);
+            CCSfx.Play(CCSfx.Id.Roll);
             rollTimer = rollDuration;
         }
         if (executeTimer > 0f) // executing: close in on the stand point while winding up, then hold still, facing the target
