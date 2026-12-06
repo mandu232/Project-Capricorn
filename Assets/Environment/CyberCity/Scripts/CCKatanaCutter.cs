@@ -254,7 +254,7 @@ public class CCKatanaCutter : MonoBehaviour
         away = away.sqrMagnitude > 1e-4f ? away.normalized : transform.forward;
         if (player != null) player.Stagger(-away * parriedKnockback, parriedStun);
         e.OnParried();
-        CCSfx.Play(CCSfx.Id.Parried, 1f, 0.85f);
+        CCSfx.Play(CCSfx.Id.Parried);
         CCClashFX.Spawn(point, clashMaterial, swingDir);
         Freeze(clashHitStop);
         if (cam != null) cam.Impact(swingDir, clashShake);
@@ -300,13 +300,13 @@ public class CCKatanaCutter : MonoBehaviour
                     return;
                 }
                 // blocked from the front: the blow is knocked aside, the player barely rocks, the enemy reels
-                CCSfx.Play(CCSfx.Id.Block, 1f, 1.15f);
+                CCSfx.Play(CCSfx.Id.Block);
                 Clash(e, at, e.SwingDir, deflectKnockback, deflectPlayerStun, deflectEnemyStun);
                 player.UseStamina(player.blockStaminaCost);
                 return;
             }
             e.SpendSwing();
-            CCSfx.Play(CCSfx.Id.PlayerHit, 1f, 0.9f);
+            CCSfx.Play(CCSfx.Id.PlayerHit);
             if (health != null) health.Damage(e.hitDamage, push * hitKnockback, hitStun);
             else player.Stagger(push * hitKnockback, hitStun);
             Freeze(playerHitStop);

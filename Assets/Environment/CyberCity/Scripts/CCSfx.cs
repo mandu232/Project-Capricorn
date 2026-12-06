@@ -8,7 +8,7 @@ public static class CCSfx
 {
     public enum Id
     {
-        Swing1, Swing2, Swing3, ExecSwing, RunSwing,
+        Swing1, Swing2, Swing3, ExecSwing,
         LightHit, HeavyHit, Kill,
         Clash, Parried, Block, GuardBreak, PerfectGuard, PlayerHit,
         Roll,
@@ -25,21 +25,20 @@ public static class CCSfx
     // indexed by Id; volumes and pitches balanced by ear, tweak here
     static readonly Def[] Defs =
     {
-        new Def(0.55f, 1f, "Light_A"),               // combo hit 1 (Yamato1)
-        new Def(0.55f, 1f, "Light_B"),               // combo hit 2 (Yamato2)
-        new Def(0.7f, 1f, "Heavy"),                  // combo hit 3 (Yamato3)
-        new Def(0.55f, 1f, "Light_A", "Light_B"),    // execution strokes
-        new Def(0.7f, 1f, "Heavy"),                  // running slash
-        new Def(0.8f, 1f, "Light_Hit"),
-        new Def(0.9f, 1f, "Heavy_Hit"),
-        new Def(0.9f, 0.85f, "Heavy_Hit"),           // an enemy cut apart
-        new Def(0.8f, 1f, "Parry_Ting"),
-        new Def(0.8f, 1f, "Parry_Ting"),
-        new Def(0.85f, 1f, "Parry_Short"),
-        new Def(0.85f, 1f, "Parry_Short"),
-        new Def(1f, 1f, "Parry_Perfect"),
-        new Def(0.9f, 1f, "Heavy_Hit"),
-        new Def(0.7f, 1f),                           // roll: no clip yet
+        new Def(0.6f, 1f, "Attack_1"),               // combo hit 1 (Yamato1)
+        new Def(0.6f, 1f, "Attack_2"),               // combo hit 2 (Yamato2)
+        new Def(0.7f, 1f, "Attack_3"),               // combo hit 3 (Yamato3)
+        new Def(0.6f, 1f, "Attack_4"),               // execution strokes
+        new Def(0.8f, 1f, "Hit"),
+        new Def(0.9f, 1f, "Hit"),                    // a heavier hit (pitched down at the calls)
+        new Def(0.9f, 1f, "Slash_Kill"),             // an enemy cut apart
+        new Def(0.8f, 1f, "Parry"),                  // blade meets blade mid-swing
+        new Def(0.85f, 1f, "Parry"),                 // the player's swing gets parried
+        new Def(0.85f, 1f, "Parry"),                 // the player blocks a blow
+        new Def(0.9f, 1f, "Hit"),                    // guard break (pitched down at the call)
+        new Def(1f, 1f, "Parry"),                    // perfect guard
+        new Def(0.9f, 1f, "Hit"),
+        new Def(0.7f, 1f, "Rolling"),
     };
 
     public static float masterVolume = 1f;

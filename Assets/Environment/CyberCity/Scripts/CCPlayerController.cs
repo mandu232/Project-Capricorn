@@ -192,12 +192,11 @@ public class CCPlayerController : MonoBehaviour
             Vector2 r = move.ReadValue<Vector2>();
             if (r.sqrMagnitude > 0.01f) aim = (forward * r.y + right * r.x).normalized;
         }
-        // swing sound: one per combo hit (Yamato1-3) and one for the running slash
+        // swing sound: one per combo hit (Yamato1-3); the running slash shares hit 3's
         if (!Executing && animator != null)
         {
             var st = animator.IsInTransition(0) ? animator.GetNextAnimatorStateInfo(0) : animator.GetCurrentAnimatorStateInfo(0);
-            if (st.shortNameHash == RunSlashState) CCSfx.Play(CCSfx.Id.RunSwing);
-            else if (st.shortNameHash == Combo3) CCSfx.Play(CCSfx.Id.Swing3);
+            if (st.shortNameHash == RunSlashState || st.shortNameHash == Combo3) CCSfx.Play(CCSfx.Id.Swing3);
             else if (st.shortNameHash == Combo2) CCSfx.Play(CCSfx.Id.Swing2);
             else CCSfx.Play(CCSfx.Id.Swing1);
         }
