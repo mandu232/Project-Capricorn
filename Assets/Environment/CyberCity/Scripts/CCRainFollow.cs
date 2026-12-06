@@ -31,6 +31,7 @@ public class CCRainFollow : MonoBehaviour
     float slow; // 0 streaks .. 1 drops, eased in real time
     AudioSource rainSound;
     AudioLowPassFilter muffle;
+    float soundSlow = -1f;
 
     void LateUpdate()
     {
@@ -45,8 +46,9 @@ public class CCRainFollow : MonoBehaviour
             m.useUnscaledTime = true; // paced by BaseTimeScale below instead of Time.timeScale
             StartSound();
         }
-        if (rainSound != null)
+        if (rainSound != null && slow != soundSlow) // only while the pace changes: audio calls take the mixer's lock
         {
+            soundSlow = slow;
             rainSound.volume = rainVolume * Mathf.Lerp(1f, slowVolume, slow);
             rainSound.pitch = Mathf.Lerp(1f, slowPitch, slow);
             muffle.cutoffFrequency = Mathf.Lerp(22000f, slowCutoff, slow);

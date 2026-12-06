@@ -4,7 +4,6 @@ using UnityEngine;
 // Combat sound effects, loaded from Resources on first use (nothing to wire up in the scene).
 // Each sound has one or more variants in Resources/SFX (one is picked at random, never the same twice in a row).
 // Plays through a small pool of 2D AudioSources; audio ignores Time.timeScale, so hitstop and slow motion don't bend it.
-// A light street reverb on the pool gives the sounds some space (the music, CCMusic, stays dry).
 public static class CCSfx
 {
     public enum Id
@@ -106,24 +105,6 @@ public static class CCSfx
         }
     }
 
-    // a short, open street echo (close to the Alley preset, wet level turned down): every source on the host goes through it
-    static void AddReverb(GameObject host)
-    {
-        var r = host.AddComponent<AudioReverbFilter>();
-        r.reverbPreset = AudioReverbPreset.User;
-        r.dryLevel = 0f;            // mB: the sound itself, untouched
-        r.room = -1500f;            // mB: overall wet level; closer to 0 = more echo, -10000 = none
-        r.roomHF = -300f;           // mB: duller tail
-        r.decayTime = 1.3f;         // s
-        r.decayHFRatio = 0.8f;
-        r.reflectionsLevel = -1200f;
-        r.reflectionsDelay = 0.01f;
-        r.reverbLevel = -300f;
-        r.reverbDelay = 0.02f;
-        r.diffusion = 60f;
-        r.density = 100f;
-    }
-
     static AudioSource Source()
     {
         pool.RemoveAll(s => s == null);
@@ -135,8 +116,7 @@ public static class CCSfx
         if (pool.Count < PoolSize)
         {
             GameObject host = pool.Count > 0 ? pool[0].gameObject : null;
-            bool fresh = host == null;
-            if (fresh)
+            if (host == null)
             {
                 host = new GameObject("CCSfx");
                 Object.DontDestroyOnLoad(host);
@@ -145,7 +125,6 @@ public static class CCSfx
             s.playOnAwake = false;
             s.spatialBlend = 0f;
             pool.Add(s);
-            if (fresh) AddReverb(host); // a filter needs an AudioSource on its object first, or AddComponent returns null
             return s;
         }
         next %= pool.Count;

@@ -58,7 +58,8 @@ public class CCMusic : MonoBehaviour
         // a Play() issued before the clip finished loading is dropped, so start (and restart, if the audio device
         // reset stopped it) here
         if (!source.isPlaying && source.clip.loadState == AudioDataLoadState.Loaded) source.Play();
-        source.volume = Mathf.MoveTowards(source.volume, target, Time.unscaledDeltaTime * DefaultVolume / FadeInSeconds);
+        if (source.volume != target) // only while fading: audio calls take the mixer's lock
+            source.volume = Mathf.MoveTowards(source.volume, target, Time.unscaledDeltaTime * DefaultVolume / FadeInSeconds);
     }
 
     void OnDestroy() { if (instance == this) instance = null; }
