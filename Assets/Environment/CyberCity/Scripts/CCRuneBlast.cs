@@ -5,6 +5,7 @@ using UnityEngine;
 // ground, pulses faster and brighter, flickers for the last moment, then erupts after `delay` seconds into a pillar of
 // light with a flash, sparks shooting up and a camera jolt. A player standing in the circle at that instant (and not
 // rolling) takes `damage` and is stunned. Removes itself when done.
+// Its sound (Laser) starts LaserLead seconds early, so the charge-up plays over the flicker and the peak hits the eruption.
 public class CCRuneBlast : MonoBehaviour
 {
     public static readonly Color RuneColor = new Color(1f, 0.1f, 0.28f);
@@ -22,11 +23,12 @@ public class CCRuneBlast : MonoBehaviour
     }
 
     const float GrowTime = 0.25f, PillarHeight = 9f, PillarRise = 0.08f, PillarLife = 0.7f;
+    const float LaserLead = 0.65f; // seconds from the start of Laser.wav to its loudest moment
     static Mesh outerMesh, innerMesh, tubeMesh;
     static CCPlayerHealth playerHealth;
 
     float radius, delay, damage, stun, age;
-    bool fired;
+    bool fired, sounded;
     Material pillarMat, sparkMat;
     Transform outer, inner, pillarOuter, pillarCore;
     Light flash;
@@ -81,6 +83,7 @@ public class CCRuneBlast : MonoBehaviour
             float glow = Mathf.Lerp(1.2f, 3.2f, t) * Mathf.Lerp(0.75f, 1.15f, pulse);
             if (delay - age < 0.25f) glow *= Mathf.Repeat(age * 18f, 1f) < 0.5f ? 1.7f : 0.5f; // last-moment flicker
             SetGlow(runeRenderers, glow);
+            if (!sounded && age >= delay - LaserLead) { sounded = true; CCSfx.Play(CCSfx.Id.RuneBlast); }
             if (age >= delay) Detonate();
             return;
         }

@@ -58,6 +58,7 @@ public class CCPlayerController : MonoBehaviour
     static readonly int MoveZId = Animator.StringToHash("MoveZ");
     static readonly int AttackId = Animator.StringToHash("Attack");
     static readonly int AttackIndexId = Animator.StringToHash("AttackIndex");
+    static readonly int Combo2 = Animator.StringToHash("Yamato2"), Combo3 = Animator.StringToHash("Yamato3"), RunSlashState = Animator.StringToHash("RunSlash");
     static readonly int RollId = Animator.StringToHash("Roll");
     static readonly int GuardId = Animator.StringToHash("Guard");
     const int ComboHits = 3, RunSlashIndex = 3; // must match PlayerAttackClips in CyberCityBuilder
@@ -82,7 +83,7 @@ public class CCPlayerController : MonoBehaviour
 
     public void GainStamina(float amount) => Stamina = Mathf.Min(maxStamina, Stamina + amount);
     Quaternion aimRot;
-    float verticalVelocity, rollTimer, comboExpire, staggerTimer, aimTurn, executeTimer;
+    float verticalVelocity, rollTimer, comboExpire, staggerTimer, aimTurn, executeTimer, stepDistance;
     int comboNext, queuedFrom, attackState;
     bool wasAttacking, queued;
     Vector3 executeStand;
@@ -191,6 +192,14 @@ public class CCPlayerController : MonoBehaviour
             Vector2 r = move.ReadValue<Vector2>();
             if (r.sqrMagnitude > 0.01f) aim = (forward * r.y + right * r.x).normalized;
         }
+        // swing sound: one per combo hit (Yamato1-3); the running slash shares hit 3's
+        if (!Executing && animator != null)
+        {
+            var st = animator.IsInTransition(0) ? animator.GetNextAnimatorStateInfo(0) : animator.GetCurrentAnimatorStateInfo(0);
+            if (st.shortNameHash == RunSlashState || st.shortNameHash == Combo3) CCSfx.Play(CCSfx.Id.Swing3);
+            else if (st.shortNameHash == Combo2) CCSfx.Play(CCSfx.Id.Swing2);
+            else CCSfx.Play(CCSfx.Id.Swing1);
+        }
         aimRot = Quaternion.RotateTowards(transform.rotation, Quaternion.LookRotation(aim), attackAimAngle);
         aimTurn = 0.15f; // turned in Update
         Vector3 fwd = aimRot * Vector3.forward;
@@ -230,6 +239,7 @@ public class CCPlayerController : MonoBehaviour
             transform.rotation = Quaternion.LookRotation(rollDir);
             animator.ResetTrigger(AttackId); // a press queued before the roll must not fire after it
             animator.SetTrigger(RollId);
+            CCSfx.Play(CCSfx.Id.Roll);
             rollTimer = rollDuration;
         }
         if (executeTimer > 0f) // executing: close in on the stand point while winding up, then hold still, facing the target
@@ -268,6 +278,24 @@ public class CCPlayerController : MonoBehaviour
             animator.SetFloat(MoveXId, local.x, 0.08f, Time.deltaTime);
             animator.SetFloat(MoveZId, local.z, 0.08f, Time.deltaTime);
         }
+        Footsteps(attacking);
+    }
+
+    // one footstep per stride while walking or running on the ground (not rolling, attacking, staggered or executing).
+    // Strides match the clips: ~0.65 m walking (strafe / guard), ~1.6 m running and sprinting
+    void Footsteps(bool attacking)
+    {
+        float speed = planarVelocity.magnitude;
+        float stride = Mathf.Lerp(0.65f, 1.6f, Mathf.InverseLerp(strafeSpeed, walkSpeed, speed));
+        if (!controller.isGrounded || attacking || rollTimer > 0f || staggerTimer > 0f || Executing || speed < 0.5f)
+        {
+            stepDistance = stride * 0.6f; // the first step after starting off comes quickly
+            return;
+        }
+        stepDistance += speed * Time.deltaTime;
+        if (stepDistance < stride) return;
+        stepDistance -= stride;
+        CCSfx.Play(CCSfx.Id.Step, Mathf.Lerp(0.6f, 1f, Mathf.InverseLerp(guardMoveSpeed, sprintSpeed, speed)), 1f, 0.08f);
     }
 
     void Locomotion(bool attacking, Vector3 forward, Vector3 right)

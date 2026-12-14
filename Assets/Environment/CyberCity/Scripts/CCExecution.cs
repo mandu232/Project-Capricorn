@@ -145,6 +145,7 @@ public class CCExecution : MonoBehaviour
         drawLeft = drawTime;
         cursor = new Vector2(Screen.width, Screen.height) * 0.5f;
         SetPhase(Phase.Enter);
+        CCMusic.Paused = true; // resumed in End
         if (orbit != null)
         {
             orbit.FreezeLook = orbit.Shoulder = true;
@@ -302,6 +303,7 @@ public class CCExecution : MonoBehaviour
         float ang = Mathf.Atan2(Vector3.Dot(d, Vector3.up), Vector3.Dot(d, transform.right)) * Mathf.Rad2Deg;
         int k = ((Mathf.RoundToInt(ang / 45f) % 8) + 8) % 8;
         if (player.animator != null) player.animator.CrossFadeInFixedTime("BladeSlash" + k, 0.04f);
+        CCSfx.Play(CCSfx.Id.ExecSwing);
         slashEnd = Time.time + SlashSeconds;
         SetPhase(Phase.Slash);
         if (orbit != null) orbit.Impact(d, 0.8f);
@@ -314,12 +316,15 @@ public class CCExecution : MonoBehaviour
         SetPhase(Phase.Finale);
         lastBlink = -1;
         if (player.animator != null) player.animator.CrossFadeInFixedTime("Sheath", 0.1f);
+        CCSfx.Play(CCSfx.Id.Sheath, 1f, 1f, 0f); // its click lands about when the cuts burst
     }
 
     // every cut lands at once: the pieces are held through the chain, then fall apart; the camera goes back
     void Burst()
     {
         burstAt = Time.unscaledTime;
+        CCSfx.Play(CCSfx.Id.HeavyHit, 1f, 0.85f, 0f);
+        CCSfx.Play(CCSfx.Id.Kill);
         Vector3 sweep = transform.right, normal = Vector3.up;
         var cuts = new List<(Vector3 point, Vector3 normal, Vector3 eye)>();
         foreach (var s in strokes)
@@ -395,6 +400,7 @@ public class CCExecution : MonoBehaviour
     void End()
     {
         phase = Phase.None;
+        CCMusic.Paused = false;
         BaseTimeScale = 1f;
         if (cutter == null || !cutter.Freezing) Time.timeScale = 1f;
         if (orbit != null) orbit.Shoulder = orbit.FreezeLook = false;

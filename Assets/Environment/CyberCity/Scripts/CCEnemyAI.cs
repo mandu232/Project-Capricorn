@@ -113,7 +113,7 @@ public class CCEnemyAI : MonoBehaviour
     float slideFriction = 9f; // this stagger's (Stagger)
     float verticalVelocity, timer, tipSpeed, attackClock, parryCd;
     int chainLeft, nextIndex, attackState, swing, queuedFrom;
-    bool attacking, swingSpent, queued, primed, castFired, lunged, counter, sawPlayerSwing;
+    bool attacking, swingSpent, queued, primed, castFired, lunged, counter, sawPlayerSwing, whooshed;
     float strafeSign = 1f;
     Vector3 prevRoot;
 
@@ -415,6 +415,7 @@ public class CCEnemyAI : MonoBehaviour
         if (along.sqrMagnitude > 1e-6f) t += along.normalized * tipExtend;
         var cur = animator.GetCurrentAnimatorStateInfo(0);
         if (cur.fullPathHash != swing && Current != State.Stagger) swingSpent = false; // a new hit is a new swing
+        if (cur.fullPathHash != swing) whooshed = false;
         swing = cur.fullPathHash;
         if (primed && Time.deltaTime > 0f)
         {
@@ -427,6 +428,14 @@ public class CCEnemyAI : MonoBehaviour
         BladeTip = t;
         prevRoot = transform.position;
         primed = true;
+        // one whoosh per hit, the moment the blade gets fast enough to hurt: the cue to guard. Fades out with distance
+        if (Swinging && !whooshed)
+        {
+            whooshed = true;
+            float dist = player != null ? Vector3.Distance(player.transform.position, transform.position) : 0f;
+            float near = 1f - Mathf.InverseLerp(4f, 25f, dist);
+            if (near > 0f) CCSfx.Play(CCSfx.Id.EnemySwing, Mathf.Lerp(0.25f, 1f, near));
+        }
     }
 
     void OnDrawGizmosSelected()
